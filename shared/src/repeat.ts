@@ -74,6 +74,10 @@ export function localInstant(d: Date = new Date()): string {
  * Ops that create the successor of a just-completed repeating task. There is exactly one successor
  * per task (id = successorId(task.id)); the caller reports whether it already exists (live or deleted),
  * so completing again, or after a delete, never re-creates or overwrites it.
+ *
+ * Known limitation: if two devices both complete the same repeating task offline, and one edits the
+ * successor before syncing, the later device's spawn `create` can overwrite that edit (creates are
+ * last-writer-wins). There is still exactly one successor. Accepted; no code change.
  */
 export function nextOccurrenceOps(args: {
   task: Task;

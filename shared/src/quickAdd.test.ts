@@ -346,3 +346,23 @@ describe('parseQuickAdd: hardening', () => {
     expect(run('#home').title).toBe('');
   });
 });
+
+describe('weekday repeats vs the current time', () => {
+  // 2026-12-14 is a Monday.
+  it('"every monday 9am" on Monday after 9am starts next Monday', () => {
+    const r = parseQuickAdd('Standup every monday 9am', '2026-12-14', '12:00');
+    expect(r).toMatchObject({ title: 'Standup', dueDate: '2026-12-21', dueTime: '09:00' });
+  });
+  it('"every monday 9am" on Monday before 9am starts today', () => {
+    expect(parseQuickAdd('Standup every monday 9am', '2026-12-14', '08:00').dueDate).toBe(
+      '2026-12-14',
+    );
+  });
+  it('a one-off "mon 9am" with a past time stays today (overdue by choice)', () => {
+    const r = parseQuickAdd('Standup mon 9am', '2026-12-14', '12:00');
+    expect(r).toMatchObject({ dueDate: '2026-12-14', dueTime: '09:00', repeat: null });
+  });
+  it('keeps an empty title as an empty string', () => {
+    expect(parseQuickAdd('every monday 9am', '2026-12-14', '12:00').title).toBe('');
+  });
+});

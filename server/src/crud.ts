@@ -54,6 +54,11 @@ class Plan {
   }
 
   listId(name: string): ID {
+    const lower = name.trim().toLowerCase();
+    const inbox = this.store.get('list', INBOX_LIST_ID);
+    const inboxName = inbox && !inbox.row.deleted ? inbox.row.name.toLowerCase() : null;
+    // The built-in Inbox is addressed by its current name or "inbox"; never create a second one.
+    if (lower === 'inbox' || lower === inboxName) return INBOX_LIST_ID;
     const found = this.lists.find((l) => l.name.toLowerCase() === name.trim().toLowerCase());
     if (found) return found.id;
     const id = ulid();
@@ -190,7 +195,7 @@ export function crudRoutes(store: Store): Hono {
     const b = await body(c, taskCreate);
     const plan = new Plan(store);
     const id = ulid();
-    const listId = plan.listId(b.list ?? 'Inbox');
+    const listId = b.list === undefined ? INBOX_LIST_ID : plan.listId(b.list);
     const done = b.done ?? false;
     const createdAt = plan.nowISO();
     const taskOp = createOp(plan.clock, 'task', id, {
@@ -292,6 +297,7 @@ export function crudRoutes(store: Store): Hono {
     sort: z.number().optional(),
   });
   const listNameTaken = (name: string, exceptId?: ID) =>
+    (exceptId !== INBOX_LIST_ID && name.trim().toLowerCase() === 'inbox') ||
     store
       .live('list')
       .some((l) => l.id !== exceptId && l.name.toLowerCase() === name.trim().toLowerCase());
@@ -339,10 +345,13 @@ export function crudRoutes(store: Store): Hono {
       }
     }
     for (const s of store.live('smartList')) {
-      if (s.filter.listIds.includes(id)) {
+      const viewHit =
+        typeof s.filter.view === 'object' && 'list' in s.filter.view && s.filter.view.list === id;
+      if (s.filter.listIds.includes(id) || viewHit) {
         const filter: TaskFilter = {
           ...s.filter,
           listIds: s.filter.listIds.filter((x) => x !== id),
+          view: viewHit ? { list: INBOX_LIST_ID } : s.filter.view,
         };
         ops.push(makeOp(clock, 'smartList', s.id, 'patch', { filter }));
       }

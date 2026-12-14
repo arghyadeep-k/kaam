@@ -272,6 +272,38 @@ describe('CRUD', () => {
     expect(lists.find((x) => x.id === sl.id)?.filter.listIds).toEqual([keep.listId]);
   });
 
+  it('a renamed Inbox still receives default and by-name tasks; no second Inbox appears', async () => {
+    const { app, store } = makeServer();
+    await app.request(
+      `/api/lists/${INBOX_LIST_ID}`,
+      json({ name: 'Home base' }, { method: 'PATCH' }),
+    );
+    const post = async (b: object) =>
+      (await (await app.request('/api/tasks', json(b))).json()) as { listId: string };
+    expect((await post({ title: 'a' })).listId).toBe(INBOX_LIST_ID);
+    expect((await post({ title: 'b', list: 'inbox' })).listId).toBe(INBOX_LIST_ID);
+    expect((await post({ title: 'c', list: 'Home Base' })).listId).toBe(INBOX_LIST_ID);
+    expect(store.live('list')).toHaveLength(1);
+    const dup = await app.request('/api/lists', json({ name: 'Inbox' }));
+    expect(dup.status).toBe(409);
+  });
+
+  it('deleting a list rewrites smart lists whose view is that list to the Inbox', async () => {
+    const { app } = makeServer();
+    const w = (await (await app.request('/api/lists', json({ name: 'Work' }))).json()) as {
+      id: string;
+    };
+    const sl = (await (
+      await app.request('/api/smart-lists', json({ name: 'S', filter: { view: { list: w.id } } }))
+    ).json()) as { id: string };
+    await app.request(`/api/lists/${w.id}`, { method: 'DELETE' });
+    const lists = (await (await app.request('/api/smart-lists')).json()) as {
+      id: string;
+      filter: { view: unknown };
+    }[];
+    expect(lists.find((x) => x.id === sl.id)?.filter.view).toEqual({ list: INBOX_LIST_ID });
+  });
+
   it('CRUD writes are visible to sync pulls', async () => {
     const { app } = makeServer();
     await app.request('/api/tasks', json({ title: 'via REST', tags: ['t'] }));

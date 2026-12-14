@@ -16,7 +16,9 @@ import {
   viewTitle,
   type Dataset,
 } from './filter';
-import type { SmartList, TaskFilter } from './types';
+import { effectiveListId, INBOX_LIST_ID, INBOX_NAME, virtualInbox } from './builtins';
+import { ZERO_HLC } from './hlc';
+import type { List, SmartList, Task, TaskFilter } from './types';
 import {
   DESIGN_TASKS,
   LIST_NAMES,
@@ -65,11 +67,112 @@ describe('buildViews', () => {
     expect(vs.find((v) => v.task.id === taskId(1))).toBeUndefined();
   });
 
-  it('leaves list undefined for a deleted list', () => {
+  it('resolves a task in a deleted list to the virtual Inbox', () => {
     const d: Dataset = JSON.parse(JSON.stringify(ds)) as Dataset;
     const inbox = d.lists.find((l) => l.name === 'Inbox');
     if (inbox) inbox.deleted = true;
-    expect(buildViews(d).find((v) => v.task.id === taskId(4))?.list).toBeUndefined();
+    // fixture tasks use 'list-inbox', which is now dead: they belong to the built-in Inbox
+    const v = buildViews(d).find((x) => x.task.id === taskId(4));
+    expect(v?.list).toEqual(virtualInbox());
+  });
+});
+
+describe('virtual Inbox', () => {
+  const mkList = (id: string, name: string, deleted = false): List => ({
+    id,
+    name,
+    sort: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: ZERO_HLC,
+    deleted,
+  });
+  const mkTask = (id: string, listId: string): Task => ({
+    id,
+    title: id,
+    listId,
+    dueDate: null,
+    dueTime: null,
+    repeat: null,
+    reminder: null,
+    notes: '',
+    done: false,
+    doneAt: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    repeatOf: null,
+    updatedAt: ZERO_HLC,
+    deleted: false,
+  });
+  const dataset = (lists: List[], tasks: Task[], smartLists: SmartList[] = []): Dataset => ({
+    tasks,
+    taskTags: [],
+    lists,
+    tags: [],
+    subtasks: [],
+    smartLists,
+  });
+  const smart = (id: string, filter: TaskFilter): SmartList => ({
+    id,
+    name: 'S',
+    filter,
+    sort: 0,
+    updatedAt: ZERO_HLC,
+    deleted: false,
+  });
+
+  it('effectiveListId and virtualInbox', () => {
+    expect(effectiveListId('a', new Set(['a']))).toBe('a');
+    expect(effectiveListId('b', new Set(['a']))).toBe(INBOX_LIST_ID);
+    expect(virtualInbox()).toMatchObject({
+      id: INBOX_LIST_ID,
+      name: INBOX_NAME,
+      sort: -1,
+      updatedAt: ZERO_HLC,
+      deleted: false,
+    });
+  });
+
+  it('counts orphaned and never-seen-list tasks under the Inbox, never a dead id', () => {
+    const d = dataset(
+      [mkList('w', 'Work'), mkList('gone', 'Gone', true)],
+      [
+        mkTask('t1', 'w'),
+        mkTask('t2', 'gone'),
+        mkTask('t3', 'never-seen'),
+        mkTask('t4', INBOX_LIST_ID),
+      ],
+    );
+    const vs = buildViews(d);
+    expect(vs.map((v) => v.list?.id)).toEqual(['w', INBOX_LIST_ID, INBOX_LIST_ID, INBOX_LIST_ID]);
+    const c = navCounts(vs, TODAY);
+    expect(c.lists).toEqual({ w: 1, [INBOX_LIST_ID]: 3 });
+    expect(navCounts([], TODAY).lists).toEqual({ [INBOX_LIST_ID]: 0 });
+    const inboxView = { list: INBOX_LIST_ID };
+    expect(vs.filter((v) => matchesView(v, inboxView, TODAY)).map((v) => v.task.id)).toEqual([
+      't2',
+      't3',
+      't4',
+    ]);
+    expect(vs.filter((v) => matchesView(v, { list: 'gone' }, TODAY)).map((v) => v.task.id)).toEqual(
+      ['t2', 't3', 't4'],
+    );
+    expect(vs.filter((v) => matchesFilter(v, f({ listIds: [INBOX_LIST_ID] }), TODAY)).length).toBe(
+      3,
+    );
+    expect(vs.filter((v) => matchesFilter(v, f({ search: 'inbox' }), TODAY)).length).toBe(3);
+  });
+
+  it('a smart list on a missing or deleted list behaves as the Inbox', () => {
+    const sl = [smart('s', f({ view: { list: 'gone' } })), smart('s2', f({ view: { list: 'w' } }))];
+    const d = dataset(
+      [mkList('w', 'Work'), mkList('gone', 'Gone', true)],
+      [mkTask('t1', 'w'), mkTask('t2', 'gone')],
+      sl,
+    );
+    const c = navCounts(buildViews(d), TODAY, undefined, sl);
+    expect(c.smart).toEqual({ s: 1, s2: 1 });
+    expect(viewTitle({ list: 'gone' }, d.lists, sl)).toBe('Inbox');
+    expect(viewTitle({ list: 'never' }, [], sl)).toBe('Inbox');
+    expect(viewTitle({ list: 'w' }, d.lists, sl)).toBe('Work');
   });
 });
 

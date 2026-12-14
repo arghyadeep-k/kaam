@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { INBOX_LIST_ID } from './builtins';
 import { createClock, encodeHLC, ZERO_HLC } from './hlc';
 import { isReservedDeviceId, RESERVED_DEVICE_PREFIXES } from './ops';
 import { taskTagId, ulid } from './id';
@@ -548,5 +549,17 @@ describe('makeOp', () => {
     expect(makeOp(c, 'list', 'l', 'patch').fields).toEqual({});
     const r = validateOp(d as AnyOp);
     expect(r.ok).toBe(true);
+  });
+});
+
+describe('validateOp: the Inbox', () => {
+  it('rejects deleting the Inbox but allows renaming it', () => {
+    const clock = createClock('dev');
+    const del = validateOp(makeOp(clock, 'list', INBOX_LIST_ID, 'delete'));
+    expect(del).toEqual({ ok: false, reason: "The Inbox can't be deleted" });
+    expect(validateOp(makeOp(clock, 'list', INBOX_LIST_ID, 'patch', { name: 'Home' })).ok).toBe(
+      true,
+    );
+    expect(validateOp(makeOp(clock, 'list', 'other', 'delete')).ok).toBe(true);
   });
 });

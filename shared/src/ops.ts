@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INBOX_LIST_ID } from './builtins';
 import { compareHLC, maxHLC, ZERO_HLC, type HLClock } from './hlc';
 import { taskTagId, ulid } from './id';
 import { isValidISODate } from './isoDate';
@@ -338,6 +339,7 @@ export function validateOp(op: unknown): { ok: true; op: AnyOp } | { ok: false; 
     if (r in fields) return fail(`${entity}: field '${r}' cannot be set by an operation`);
   }
   if (o.kind === 'delete') {
+    if (entity === 'list' && o.id === INBOX_LIST_ID) return fail("The Inbox can't be deleted");
     if (Object.keys(fields).length > 0) return fail(`${entity}: a delete must not carry fields`);
     return { ok: true, op: o as unknown as AnyOp };
   }

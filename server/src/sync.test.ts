@@ -580,3 +580,15 @@ describe('pull protocol', () => {
     expect(n()).toBe(0);
   });
 });
+
+describe('the Inbox over sync', () => {
+  it('rejects a sync delete of the Inbox and keeps it live', async () => {
+    const s = makeServer();
+    const dev = new Device('phone');
+    const res = await push(s.app, [dev.op('list', INBOX_LIST_ID, 'delete')]);
+    expect(res.rejected.map((r) => r.reason)).toEqual(["The Inbox can't be deleted"]);
+    expect(s.store.get('list', INBOX_LIST_ID)?.row.deleted).toBe(false);
+    const t = await s.app.request('/api/tasks', json({ title: 'x' }));
+    expect(((await t.json()) as { listId: string }).listId).toBe(INBOX_LIST_ID);
+  });
+});

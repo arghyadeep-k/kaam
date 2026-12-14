@@ -1,3 +1,4 @@
+import { effectiveListId, INBOX_LIST_ID, INBOX_NAME, virtualInbox } from './builtins';
 import { addDays, compareISODate, parseISODate, toISODate } from './isoDate';
 import { monthDay, shortDate } from './dates';
 import type {
@@ -25,7 +26,10 @@ export interface Dataset {
 
 export interface TaskView {
   task: Task;
+  /** The task's effective list: its own when live, else the Inbox (a virtual one if it has no row). */
   list: List | undefined;
+  /** Ids of every live list plus the Inbox; lets views resolve dead list references. */
+  liveListIds?: ReadonlySet<ID>;
   /** Sorted by tag name. */
   tags: Tag[];
   tagIds: ID[];
@@ -48,6 +52,8 @@ export const DEFAULT_FILTER: TaskFilter = {
 export function buildViews(ds: Dataset): TaskView[] {
   const lists = new Map<ID, List>();
   for (const l of ds.lists) if (!l.deleted) lists.set(l.id, l);
+  const inbox = lists.get(INBOX_LIST_ID) ?? virtualInbox();
+  const liveListIds = new Set<ID>([...lists.keys(), INBOX_LIST_ID]);
   const tags = new Map<ID, Tag>();
   for (const t of ds.tags) if (!t.deleted) tags.set(t.id, t);
   const tagsByTask = new Map<ID, Tag[]>();
@@ -77,7 +83,8 @@ export function buildViews(ds: Dataset): TaskView[] {
     );
     out.push({
       task,
-      list: lists.get(task.listId),
+      list: lists.get(effectiveListId(task.listId, liveListIds)) ?? inbox,
+      liveListIds,
       tags: tg,
       tagIds: tg.map((t) => t.id),
       subtasks: subs,
@@ -95,6 +102,11 @@ export function isVisibleDone(t: Task, today: ISODate, showDone: boolean): boole
   return toISODate(dt) === today;
 }
 
+/** The id of the task's effective list. */
+function viewListId(v: TaskView): ID {
+  return v.list?.id ?? INBOX_LIST_ID;
+}
+
 function matchesBaseView(
   v: TaskView,
   view: ViewKey,
@@ -106,7 +118,10 @@ function matchesBaseView(
   const due = v.task.dueDate;
   if (view === 'today') return due !== null && due <= today;
   if (view === 'upcoming') return due !== null && due > today;
-  if ('list' in view) return v.task.listId === view.list;
+  if ('list' in view) {
+    const target = v.liveListIds ? effectiveListId(view.list, v.liveListIds) : view.list;
+    return viewListId(v) === target;
+  }
   // A saved filter's own view may not recurse into another saved filter.
   if (nested) return false;
   const f = smart?.(view.smart);
@@ -157,7 +172,7 @@ function matchesCriteria(
     const has = (id: ID) => v.tagIds.includes(id);
     if (!(f.mode === 'all' ? f.tagIds.every(has) : f.tagIds.some(has))) return false;
   }
-  if (f.listIds.length > 0 && !f.listIds.includes(v.task.listId)) return false;
+  if (f.listIds.length > 0 && !f.listIds.includes(viewListId(v))) return false;
   if (!matchesDue(f.due, v.task.dueDate, today)) return false;
   if (!matchesSearch(v, f.search)) return false;
   return isVisibleDone(v.task, today, f.showDone);
@@ -260,7 +275,14 @@ export function navCounts(
   smart?: SmartLookup,
   smartLists: SmartList[] = [],
 ): NavCounts {
-  const out: NavCounts = { all: 0, today: 0, upcoming: 0, lists: {}, tags: {}, smart: {} };
+  const out: NavCounts = {
+    all: 0,
+    today: 0,
+    upcoming: 0,
+    lists: { [INBOX_LIST_ID]: 0 },
+    tags: {},
+    smart: {},
+  };
   const live = smartLists.filter((s) => !s.deleted);
   for (const sl of live) out.smart[sl.id] = 0;
   const lookup: SmartLookup = smart ?? ((id) => live.find((s) => s.id === id)?.filter);
@@ -269,7 +291,8 @@ export function navCounts(
     out.all++;
     if (matchesView(v, 'today', today)) out.today++;
     if (matchesView(v, 'upcoming', today)) out.upcoming++;
-    out.lists[v.task.listId] = (out.lists[v.task.listId] ?? 0) + 1;
+    const lid = viewListId(v);
+    out.lists[lid] = (out.lists[lid] ?? 0) + 1;
     for (const id of v.tagIds) out.tags[id] = (out.tags[id] ?? 0) + 1;
     for (const sl of live) {
       if (matchesView(v, { smart: sl.id }, today, lookup))
@@ -301,7 +324,12 @@ export function viewTitle(view: ViewKey, lists: List[], smartLists: SmartList[])
   if (view === 'all') return 'All tasks';
   if (view === 'today') return 'Today';
   if (view === 'upcoming') return 'Upcoming';
-  if ('list' in view) return lists.find((l) => l.id === view.list)?.name ?? 'List';
+  if ('list' in view) {
+    const live = lists.filter((l) => !l.deleted);
+    const found = live.find((l) => l.id === view.list);
+    if (found) return found.name;
+    return live.find((l) => l.id === INBOX_LIST_ID)?.name ?? INBOX_NAME;
+  }
   return smartLists.find((s) => s.id === view.smart)?.name ?? 'Saved filter';
 }
 

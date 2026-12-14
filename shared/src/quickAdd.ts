@@ -481,7 +481,10 @@ function parse(input: string, today: ISODate, now: HHMM | undefined): QuickAddRe
 
   // "every monday" with no explicit date: first such weekday on or after today.
   if (repeatWeekday !== null && dueDate === null) {
-    dueDate = addDays(today, (repeatWeekday - weekdayMon0(today) + 7) % 7);
+    let ahead = (repeatWeekday - weekdayMon0(today) + 7) % 7;
+    // Today is that weekday but the time has already passed: start next week.
+    if (ahead === 0 && dueTime !== null && dueTime <= (now ?? nowHHMM())) ahead = 7;
+    dueDate = addDays(today, ahead);
   }
   if (dueTime !== null && dueDate === null) {
     dueDate = dueTime > (now ?? nowHHMM()) ? today : addDays(today, 1);
