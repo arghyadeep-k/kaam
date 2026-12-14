@@ -97,11 +97,57 @@ describe('applyOp', () => {
     s = applyOp(s, op({ ts: T(50), fields: { title: 'resurrect?' } })).next;
     expect(s.row.deleted).toBe(true);
     expect(s.row.title).toBe('resurrect?'); // fields still merge
-    s = applyOp(s, op({ kind: 'create', ts: T(60), fields: { title: 'again' } })).next;
+    s = applyOp(s, op({ kind: 'create', ts: T(4), fields: { title: 'stale' } })).next;
+    expect(s.row.deleted).toBe(true); // stale create (older than delete)
+    s = applyOp(s, op({ ts: T(60), fields: { notes: 'later patch' } })).next;
     expect(s.row.deleted).toBe(true);
     s = applyOp(s, op({ kind: 'delete', ts: T(3) })).next;
     expect(s.clock._deleted).toBe(T(5)); // max
     expect(s.row.updatedAt).toBe(T(60));
+  });
+  it('a strictly later create revives; a later delete deletes again; ties go to delete', () => {
+    let s = applyOp(undefined, op({ kind: 'create', ts: T(1), fields: { title: 'x' } })).next;
+    s = applyOp(s, op({ kind: 'delete', ts: T(5) })).next;
+    s = applyOp(s, op({ kind: 'create', ts: T(5, 0, 'b'), fields: { title: 'tie' } })).next;
+    expect(s.row.deleted).toBe(false); // (5,0,b) > (5,0,a)
+    let t = applyOp(undefined, op({ kind: 'create', ts: T(1), fields: { title: 'x' } })).next;
+    t = applyOp(t, op({ kind: 'delete', ts: T(5) })).next;
+    t = applyOp(t, op({ kind: 'create', ts: T(5), fields: { title: 'tie' } })).next;
+    expect(t.row.deleted).toBe(true); // exact tie: delete wins
+    t = applyOp(t, op({ kind: 'create', ts: T(9), fields: { title: 'revived' } })).next;
+    expect(t.row).toMatchObject({ deleted: false, title: 'revived', updatedAt: T(9) });
+    t = applyOp(t, op({ kind: 'delete', ts: T(12) })).next;
+    expect(t.row.deleted).toBe(true);
+  });
+  it('removing then re-adding a taskTag revives it, and delete after re-add deletes again', () => {
+    const id = taskTagId('T', 'G');
+    const mk = (kind: 'create' | 'delete', ms: number): Op<'taskTag'> => ({
+      opId: ulid(),
+      entity: 'taskTag',
+      id,
+      kind,
+      fields: kind === 'create' ? { taskId: 'T', tagId: 'G' } : {},
+      ts: T(ms),
+      deviceId: 'a',
+    });
+    let s = applyOp(undefined, mk('create', 1)).next;
+    s = applyOp(s, mk('delete', 2)).next;
+    expect(s.row.deleted).toBe(true);
+    s = applyOp(s, mk('create', 3)).next;
+    expect(s.row.deleted).toBe(false);
+    s = applyOp(s, mk('delete', 4)).next;
+    expect(s.row.deleted).toBe(true);
+  });
+  it('a delete beats an edit from another device even with a later ts', () => {
+    let s = applyOp(undefined, op({ kind: 'create', ts: T(1), fields: { title: 'x' } })).next;
+    s = applyOp(s, op({ kind: 'delete', ts: T(5, 0, 'a') })).next;
+    s = applyOp(s, op({ ts: T(50, 0, 'b'), fields: { title: 'edit' } })).next;
+    expect(s.row.deleted).toBe(true);
+  });
+  it('recurrence spawn: stale create after a newer delete stays deleted', () => {
+    let s = applyOp(undefined, op({ kind: 'delete', ts: T(30, 0, 'b') })).next;
+    s = applyOp(s, op({ kind: 'create', ts: T(10, 0, 'a'), fields: { title: 'next' } })).next;
+    expect(s.row.deleted).toBe(true);
   });
   it('delete on a missing row creates a tombstone', () => {
     const { next, changed } = applyOp(undefined, op({ kind: 'delete', ts: T(9) }));
@@ -177,7 +223,7 @@ describe('convergence', () => {
       for (let i = 0; i < 30; i++) {
         const c = pick(clocks);
         const r = rnd();
-        const kind = r < 0.15 ? 'create' : r < 0.2 ? 'delete' : 'patch';
+        const kind = r < 0.25 ? 'create' : r < 0.45 ? 'delete' : 'patch';
         const fields = kind === 'delete' ? {} : { ...pick(gens)() };
         ops.push(makeOp(c, 'task', 't1', kind, fields));
         if (rnd() < 0.3) c.receive(pick(ops).ts);
@@ -210,6 +256,7 @@ describe('convergence', () => {
     const run = (xs: Op<'taskTag'>[]) =>
       xs.reduce<Stored<'taskTag'> | undefined>((s, o) => applyOp(s, o).next, undefined);
     expect(run(list)).toEqual(run([...list].reverse()));
+    // delete (b, 11) beats creates at 10 regardless of order
     expect(run(list)!.row.deleted).toBe(true);
   });
 });

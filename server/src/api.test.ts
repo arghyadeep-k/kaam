@@ -101,6 +101,19 @@ describe('CRUD', () => {
     expect(((await (await app.request('/api/tasks')).json()) as unknown[]).length).toBe(0);
   });
 
+  it('PATCH can remove a tag and re-add it', async () => {
+    const { app } = makeServer();
+    const t = (await (
+      await app.request('/api/tasks', json({ title: 'X', tags: ['a', 'b'] }))
+    ).json()) as { id: string };
+    const p1 = await app.request(`/api/tasks/${t.id}`, patch({ tags: ['b'] }));
+    expect(await p1.json()).toMatchObject({ tags: ['b'] });
+    const p2 = await app.request(`/api/tasks/${t.id}`, patch({ tags: ['a', 'b'] }));
+    expect(await p2.json()).toMatchObject({ tags: ['a', 'b'] });
+    const p3 = await app.request(`/api/tasks/${t.id}`, patch({ tags: ['a'] }));
+    expect(await p3.json()).toMatchObject({ tags: ['a'] });
+  });
+
   it('completing a repeating task via PATCH spawns the next one', async () => {
     const { app } = makeServer();
     const t = (await (

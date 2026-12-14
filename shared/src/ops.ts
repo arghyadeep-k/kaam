@@ -21,6 +21,7 @@ export const ENTITY_NAMES: readonly EntityName[] = [
 ];
 
 const DELETED = '_deleted';
+const CREATED = '_created';
 const EPOCH = '1970-01-01T00:00:00.000Z';
 const RESERVED = ['id', 'updatedAt', 'deleted'] as const;
 
@@ -105,6 +106,7 @@ function clone<T>(v: T): T {
  * Per-field last-write-wins merge. Commutative, associative and idempotent: any order of any
  * multiset of ops yields the same Stored.
  *
+ * Liveness: a delete wins unless a strictly newer create exists (`_created`); patches never revive.
  * A `create` is a patch that also writes every default field (using the default value when the op
  * does not provide one), so creates converge regardless of whether other patches arrived first.
  */
@@ -134,7 +136,10 @@ export function applyOp<E extends EntityName>(
   if (op.kind !== 'delete') {
     const fields = op.fields as Record<string, unknown>;
     const keys = new Set<string>(Object.keys(fields));
-    if (op.kind === 'create') for (const k of Object.keys(defaults)) keys.add(k);
+    if (op.kind === 'create') {
+      for (const k of Object.keys(defaults)) keys.add(k);
+      clock[CREATED] = maxHLC(clock[CREATED], op.ts) as HLC;
+    }
     for (const k of keys) {
       if ((RESERVED as readonly string[]).includes(k) || !(k in defaults)) continue;
       const v = k in fields && fields[k] !== undefined ? fields[k] : defaults[k];
@@ -144,7 +149,10 @@ export function applyOp<E extends EntityName>(
     clock[DELETED] = maxHLC(clock[DELETED], op.ts) as HLC;
   }
 
-  row.deleted = clock[DELETED] !== undefined;
+  // A delete wins unless a strictly newer create revives the row; patches never revive.
+  const del = clock[DELETED];
+  const cre = clock[CREATED];
+  row.deleted = del !== undefined && (cre === undefined || compareHLC(del, cre) >= 0);
   row.updatedAt = maxHLC(...Object.values(clock)) ?? ZERO_HLC;
 
   const next = { row: row as unknown as EntityMap[E], clock };
