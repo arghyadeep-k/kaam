@@ -25,8 +25,11 @@ describe('TodayScreen', () => {
   it('groups overdue, today, tomorrow and this week; leaves out later and undated tasks', async () => {
     await renderPhone(<TodayScreen />, '/today', seed);
     await screen.findByText('Do now');
-    const groups = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'));
-    expect(groups).toEqual(['Overdue', 'Today', 'Tomorrow', 'This week']);
+    const groups = screen.getAllByRole('list').map((r) => r.getAttribute('aria-label'));
+    expect(groups).toEqual(['Overdue tasks', 'Today tasks', 'Tomorrow tasks', 'This week tasks']);
+    // Every row is a list item that knows its place.
+    const today = screen.getByRole('list', { name: 'Today tasks' });
+    expect(within(today).getAllByRole('listitem')[0]).toHaveAttribute('aria-posinset', '1');
     expect(screen.queryByText('Far away')).not.toBeInTheDocument();
     expect(screen.queryByText('Undated')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument();

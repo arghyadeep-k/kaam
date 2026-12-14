@@ -4,7 +4,6 @@ import { PhoneShell } from '../../app/PhoneShell';
 import { Fab } from '../../components';
 import { AddSheet, type AddPreset } from './AddSheet';
 import { TaskSheet } from './TaskSheet';
-import { ToastRegion } from './Toasts';
 
 interface PhoneActions {
   openTask: (id: ID) => void;
@@ -27,7 +26,7 @@ export interface PhoneFrameProps {
   tabBar?: boolean;
 }
 
-/** The phone shell plus the sheets and toast region every phone screen shares. */
+/** The phone shell plus the sheets every phone screen shares. */
 export function PhoneFrame({ children, fab, tabBar = true }: PhoneFrameProps) {
   const [taskId, setTaskId] = useState<ID | null>(null);
   const [add, setAdd] = useState<AddPreset | null>(null);
@@ -55,7 +54,6 @@ export function PhoneFrame({ children, fab, tabBar = true }: PhoneFrameProps) {
       >
         {children}
       </PhoneShell>
-      <ToastRegion lift={tabBar} />
       {taskId && <TaskSheet id={taskId} onClose={() => setTaskId(null)} />}
       {add && <AddSheet preset={add} onClose={() => setAdd(null)} />}
     </Ctx.Provider>

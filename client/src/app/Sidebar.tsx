@@ -24,10 +24,11 @@ import {
   useTags,
   useToday,
 } from '../data';
-import { useDraft } from '../features/desktop/hooks';
-import { SEARCH_FOCUS_ID } from '../features/desktop/ids';
-import { useUi } from '../features/desktop/ui';
-import { useUrlFilter } from '../features/desktop/useUrlFilter';
+import { confirm } from '../components/confirm';
+import { showToast } from '../components/Toast';
+import { SEARCH_FOCUS_ID } from './ids';
+import { useDraft } from './useDraft';
+import { useUrlFilter } from './useUrlFilter';
 import { SyncStatus, useServerName } from './SyncStatus';
 import styles from './Sidebar.module.css';
 
@@ -352,7 +353,6 @@ function ListRow({
   href: string;
   onDeleted: () => void;
 }) {
-  const { confirm, toast } = useUi();
   const [renaming, setRenaming] = useState(false);
   const isInbox = list.id === INBOX_LIST_ID;
   if (renaming) {
@@ -387,7 +387,7 @@ function ListRow({
             if (!ok) return;
             await deleteList(list.id);
             onDeleted();
-            toast({
+            showToast({
               message: 'List deleted',
               action: { label: 'Undo', onClick: () => void undo() },
               timeoutMs: 8000,
@@ -412,7 +412,6 @@ function SmartRow({
   href: string;
   onDeleted: () => void;
 }) {
-  const { confirm, toast } = useUi();
   const [renaming, setRenaming] = useState(false);
   if (renaming) {
     return (
@@ -451,7 +450,7 @@ function SmartRow({
           if (!ok) return;
           await deleteSmartList(smart.id);
           onDeleted();
-          toast({
+          showToast({
             message: 'Saved list deleted',
             action: { label: 'Undo', onClick: () => void undo() },
             timeoutMs: 8000,

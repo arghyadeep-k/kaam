@@ -276,6 +276,24 @@ const base = (over: Record<string, unknown>) => ({
   ...over,
 });
 
+describe('tag sort', () => {
+  const create = (fields: Record<string, unknown>) =>
+    validateOp(base({ entity: 'tag', id: 'g1', kind: 'create', fields }));
+  it('a full tag create needs a numeric sort', () => {
+    expect(create({ name: 'home', color: '#C2410C', sort: 3 }).ok).toBe(true);
+    const missing = create({ name: 'home', color: '#C2410C' });
+    expect(missing.ok).toBe(false);
+    expect(create({ name: 'home', color: '#C2410C', sort: '3' }).ok).toBe(false);
+    expect(create({ name: 'home', color: '#C2410C', sort: Infinity }).ok).toBe(false);
+  });
+  it('a patch may change just the sort', () => {
+    expect(validateOp(base({ entity: 'tag', id: 'g1', fields: { sort: 2 } })).ok).toBe(true);
+  });
+  it('entityDefaults gives a tag sort 0', () => {
+    expect(entityDefaults('tag', 'g1')).toMatchObject({ sort: 0 });
+  });
+});
+
 describe('validateOp accepts', () => {
   const ok: [string, Record<string, unknown>][] = [
     [
@@ -312,7 +330,10 @@ describe('validateOp accepts', () => {
         fields: { name: 'Home', sort: 1.5, createdAt: '2026-01-01T00:00:00Z' },
       }),
     ],
-    ['tag', base({ entity: 'tag', id: 'g1', fields: { name: 'home-2_x', color: '#aBc123' } })],
+    [
+      'tag',
+      base({ entity: 'tag', id: 'g1', fields: { name: 'home-2_x', color: '#aBc123', sort: 0 } }),
+    ],
     [
       'taskTag',
       base({ entity: 'taskTag', id: 'T:G', kind: 'create', fields: { taskId: 'T', tagId: 'G' } }),

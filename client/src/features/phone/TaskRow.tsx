@@ -1,10 +1,9 @@
 import { memo, useRef, useState } from 'react';
 import { formatTime, phoneMeta, type ISODate, type TaskView } from '@kaam/shared';
 import { Checkbox, TagPill, cx } from '../../components';
-import { deleteTask, setDone, undo } from '../../data';
+import { useTaskActions } from '../../app/useTaskActions';
 import { usePhoneActions } from './PhoneFrame';
 import { REVEAL_WIDTH, classifyMove, rowOffset, rowSwipeOutcome } from './swipe';
-import { showToast } from './Toasts';
 import styles from './TaskRow.module.css';
 
 export interface TaskRowProps {
@@ -14,6 +13,9 @@ export interface TaskRowProps {
   variant?: 'card' | 'agenda';
   /** Draws the divider above the row. */
   divider?: boolean;
+  /** Position and count within a list, which makes the row a list item. */
+  pos?: number;
+  size?: number;
 }
 
 export function rowMeta(view: TaskView, today: ISODate, variant: 'card' | 'agenda'): string {
@@ -23,19 +25,16 @@ export function rowMeta(view: TaskView, today: ISODate, variant: 'card' | 'agend
   return phoneMeta(list, view.task.dueDate, view.task.dueTime, today);
 }
 
-function deleteWithUndo(id: string) {
-  void deleteTask(id).then(() =>
-    showToast('Task deleted', { action: { label: 'Undo', onClick: () => void undo() } }),
-  );
-}
-
 export const TaskRow = memo(function TaskRow({
   view,
   today,
   variant = 'card',
   divider,
+  pos,
+  size,
 }: TaskRowProps) {
   const { task } = view;
+  const actions = useTaskActions();
   const { openTask } = usePhoneActions();
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -67,7 +66,7 @@ export const TaskRow = memo(function TaskRow({
         setRevealed(false);
         break;
       case 'toggle-done':
-        void setDone(task.id, !task.done);
+        actions.toggleWithUndo(task.id, !task.done);
         break;
     }
     setDx(0);
@@ -77,6 +76,9 @@ export const TaskRow = memo(function TaskRow({
     <div
       className={cx(styles.row, styles[variant], divider && styles.divider)}
       data-testid="task-row"
+      {...(pos !== undefined && size !== undefined
+        ? { role: 'listitem', 'aria-posinset': pos, 'aria-setsize': size }
+        : {})}
     >
       {offset < 0 && (
         <div className={styles.actionDelete}>
@@ -85,7 +87,7 @@ export const TaskRow = memo(function TaskRow({
             className={styles.deleteBtn}
             tabIndex={revealed ? 0 : -1}
             aria-label={`Delete task: ${task.title}`}
-            onClick={() => deleteWithUndo(task.id)}
+            onClick={() => void actions.removeNow(task.id)}
           >
             Delete
           </button>
@@ -125,7 +127,7 @@ export const TaskRow = memo(function TaskRow({
           className={styles.check}
           checked={task.done}
           aria-label={task.done ? `Mark not done: ${task.title}` : `Mark done: ${task.title}`}
-          onCheckedChange={(v) => void setDone(task.id, v)}
+          onCheckedChange={(v) => actions.toggle(task.id, v)}
         />
         <button
           type="button"

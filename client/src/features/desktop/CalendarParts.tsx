@@ -8,8 +8,7 @@ import {
   type ISODate,
   type TaskView,
 } from '@kaam/shared';
-import { Button, Icon, TagPill, cx } from '../../components';
-import { Modal } from './Modal';
+import { Button, Icon, Modal, TagPill, VisuallyHidden, cx } from '../../components';
 import { MAX_MONTH_PILLS, pillTitle, splitDay } from './calendarModel';
 import styles from './Calendar.module.css';
 
@@ -72,6 +71,7 @@ export const CalPill = memo(function CalPill({ view, onMove }: PillProps) {
       <Link
         to={taskHref(view)}
         title={title}
+        data-pill={view.task.id}
         draggable
         onDragStart={(e) => startDrag(e, view)}
         className={cx(styles.pill, view.task.done && styles.pillDone)}
@@ -82,6 +82,7 @@ export const CalPill = memo(function CalPill({ view, onMove }: PillProps) {
           style={{ background: pillColor(view) }}
         />
         <span className={styles.pillText}>{title}</span>
+        {view.task.done && <VisuallyHidden>, done</VisuallyHidden>}
       </Link>
       <button
         type="button"
@@ -308,7 +309,7 @@ export const UnscheduledCard = memo(function UnscheduledCard({
     <div className={styles.card} draggable onDragStart={(e) => startDrag(e, view)}>
       <div className={styles.cardTop}>
         <Icon name="grip" size={14} className={styles.grip} />
-        <Link to={taskHref(view)} className={styles.cardTitle}>
+        <Link to={taskHref(view)} data-card={view.task.id} className={styles.cardTitle}>
           {view.task.title}
         </Link>
       </div>
@@ -319,7 +320,12 @@ export const UnscheduledCard = memo(function UnscheduledCard({
             {t.name}
           </TagPill>
         ))}
-        <button type="button" className={styles.cardMove} onClick={() => onMove(view)}>
+        <button
+          type="button"
+          className={styles.cardMove}
+          aria-label={`Move to… ${view.task.title}`}
+          onClick={() => onMove(view)}
+        >
           Move to…
         </button>
       </div>

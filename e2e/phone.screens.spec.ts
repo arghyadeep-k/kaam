@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { SYNCED, expect, test, todayLocal, type ServerTask } from './phone.fixtures';
 
 const rows = (page: Page) => page.getByTestId('task-row');
@@ -191,11 +191,7 @@ test('Today: swipe left reveals Delete, with an Undo toast', async ({ phone, ser
   void server;
 });
 
-test('Today: a real touch swipe right toggles done', async ({ phone, server }) => {
-  const { page, context } = await phone();
-  const title = 'Oat milk, coffee beans, eggs';
-  const row = rowOf(page, title);
-  await expect(row.getByRole('checkbox', { name: `Mark done: ${title}` })).toBeVisible();
+async function swipeRight(page: Page, context: BrowserContext, row: Locator) {
   const box = (await row.boundingBox())!;
   const y = box.y + box.height / 2;
   const cdp = await context.newCDPSession(page);
@@ -207,9 +203,74 @@ test('Today: a real touch swipe right toggles done', async ({ phone, server }) =
   await touch('touchStart', box.x + 40);
   for (let x = 60; x <= 200; x += 20) await touch('touchMove', box.x + x);
   await touch('touchEnd', box.x + 200);
+}
+
+test('Today: a real touch swipe right toggles done', async ({ phone, server }) => {
+  const { page, context } = await phone();
+  const title = 'Oat milk, coffee beans, eggs';
+  const row = rowOf(page, title);
+  await expect(row.getByRole('checkbox', { name: `Mark done: ${title}` })).toBeVisible();
+  await swipeRight(page, context, row);
   await expect(row.getByRole('checkbox', { name: `Mark not done: ${title}` })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Task completed' })).toBeVisible();
   const t = await serverTask(page, server, (x) => x.title === title && x.done);
   expect(t.done).toBe(true);
+});
+
+test('Today: a swipe right offers Undo, like desktop', async ({ phone }) => {
+  const { page, context } = await phone();
+  const title = 'Oat milk, coffee beans, eggs';
+  const row = rowOf(page, title);
+  await expect(row.getByRole('checkbox', { name: `Mark done: ${title}` })).toBeVisible();
+  await swipeRight(page, context, row);
+  const toast = page.getByRole('status').filter({ hasText: 'Task completed' });
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(row.getByRole('checkbox', { name: `Mark done: ${title}` })).toBeVisible();
+});
+
+test('Add sheet: fast entries are all created, and a preset tap keeps the keyboard up', async ({
+  phone,
+  server,
+}) => {
+  const { page } = await phone();
+  await page.getByRole('button', { name: 'Add task' }).click();
+  const input = page.getByLabel('New task');
+  await expect(input).toBeFocused();
+  for (const t of ['rapid-one', 'rapid-two', 'rapid-three']) {
+    await page.keyboard.type(t, { delay: 0 });
+    await page.keyboard.press('Enter');
+  }
+  await page.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+  // focus stays in the text field after a preset
+  await expect(input).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Tomorrow', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.keyboard.type('rapid-four');
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(async () => (await server.tasks()).filter((t) => t.title.startsWith('rapid-')).length)
+    .toBe(4);
+  const titles = (await server.tasks()).map((t) => t.title);
+  for (const t of ['rapid-one', 'rapid-two', 'rapid-three', 'rapid-four']) {
+    expect(titles).toContain(t);
+  }
+  // the parsed preview is a real list
+  await page.keyboard.type('Water plants fri #home');
+  await expect(page.getByRole('list', { name: 'Parsed from your text' })).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Parsed from your text' }).getByRole('listitem'),
+  ).not.toHaveCount(0);
+});
+
+test('Lists tab keeps the filter query', async ({ phone }) => {
+  const { page } = await phone();
+  await page.getByRole('button', { name: '#homelab', exact: true }).click();
+  const lists = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Lists' });
+  await expect(lists).toHaveAttribute('href', '/lists?tags=homelab');
+  await lists.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Filtered tasks' })).toBeVisible();
 });
 
 test('Tags tab: rename a tag and the new name reaches the server', async ({ phone, server }) => {

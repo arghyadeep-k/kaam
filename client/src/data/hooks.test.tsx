@@ -187,3 +187,36 @@ describe('cross-tab', () => {
     b.close();
   });
 });
+
+describe('useTags order', () => {
+  it('lists tags by sort, then name, with unsorted legacy tags last', async () => {
+    const store = await testStore();
+    function Names() {
+      return (
+        <output data-testid="names">
+          {useTags()
+            .map((t) => t.name)
+            .join(',')}
+        </output>
+      );
+    }
+    render(
+      <DataProvider store={store}>
+        <Names />
+      </DataProvider>,
+    );
+    // Created in this order, so they get sort 0, 1, 2 whatever their names are.
+    await act(async () => {
+      await createTag('zulu');
+      await createTag('alpha');
+      await createTag('mike');
+    });
+    expect(screen.getByTestId('names')).toHaveTextContent('zulu,alpha,mike');
+    expect(
+      store
+        .getDataset()
+        .tags.map((t) => t.sort)
+        .sort(),
+    ).toEqual([0, 1, 2]);
+  });
+});

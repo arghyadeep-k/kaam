@@ -102,9 +102,34 @@ test('drag an unscheduled task onto a day, then move it again', async ({ device,
   const dialog = page.getByRole('dialog', { name: 'Move to…' });
   await dialog.getByLabel('Date').fill(`${ym}-27`);
   await dialog.getByRole('button', { name: 'Move', exact: true }).click();
-  await expect(
-    page.locator(`[data-date="${ym}-27"]`).getByRole('link', { name: /Sort garage shelves/ }),
-  ).toBeVisible();
+  const moved = page
+    .locator(`[data-date="${ym}-27"]`)
+    .getByRole('link', { name: /Sort garage shelves/ });
+  await expect(moved).toBeVisible();
+  // focus follows the task to its new day
+  await expect(moved).toBeFocused();
+});
+
+test('Move from the Unscheduled panel to a day that is not shown focuses the next card', async ({
+  device,
+}) => {
+  const { page } = await device();
+  await openApp(page, '/calendar');
+  const panel = page.getByRole('complementary', { name: 'Unscheduled tasks' });
+  const moves = panel.getByRole('button', { name: /^Move to… / });
+  const first = await moves.first().getAttribute('aria-label');
+  expect(first).toMatch(/^Move to… .+/);
+  const count = await moves.count();
+  expect(count).toBeGreaterThan(1);
+  const second = (await moves.nth(1).getAttribute('aria-label'))!.replace('Move to… ', '');
+  await moves.first().click();
+  // a day in another year: not on this month's grid
+  await page.getByRole('dialog', { name: 'Move to…' }).getByLabel('Date').fill('2030-01-15');
+  await page
+    .getByRole('dialog', { name: 'Move to…' })
+    .getByRole('button', { name: 'Move', exact: true })
+    .click();
+  await expect(panel.getByRole('link', { name: second, exact: true })).toBeFocused();
 });
 
 test('"+N more" lists the whole day and a pill opens the task', async ({ device }) => {

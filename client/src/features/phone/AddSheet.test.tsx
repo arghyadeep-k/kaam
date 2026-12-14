@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addDays, todayISO } from '@kaam/shared';
@@ -72,5 +72,38 @@ describe('AddSheet', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save");
     expect(screen.getByLabelText('New task')).toHaveValue('Will fail');
+  });
+
+  it('shows the parsed parts as list items', async () => {
+    await renderPhone(<AddSheet preset={{}} onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText('New task'), 'Call plumber fri #home');
+    const list = screen.getByRole('list', { name: 'Parsed from your text' });
+    expect(within(list).getAllByRole('listitem').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a preset tap keeps focus in the text field', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<AddSheet preset={{}} onClose={() => {}} />);
+    const input = screen.getByLabelText('New task');
+    await user.type(input, 'Water plants');
+    await user.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    expect(input).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'This weekend' }));
+    expect(input).toHaveFocus();
+  });
+
+  it('fast entries are queued: none lost or merged, and the field only clears what was sent', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { store } = await renderPhone(<AddSheet preset={{}} onClose={() => {}} />);
+    const input = screen.getByLabelText('New task');
+    for (const t of ['one', 'two', 'three']) await user.type(input, `${t}{Enter}`);
+    await waitFor(() => expect(store.getDataset().tasks).toHaveLength(3));
+    expect(
+      store
+        .getDataset()
+        .tasks.map((t) => t.title)
+        .sort(),
+    ).toEqual(['one', 'three', 'two']);
+    expect(input).toHaveValue('');
   });
 });

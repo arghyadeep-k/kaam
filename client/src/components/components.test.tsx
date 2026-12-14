@@ -83,3 +83,18 @@ describe('components', () => {
     expect(container.firstChild).toHaveAttribute('aria-hidden', 'true');
   });
 });
+
+describe('TabBar filter links', () => {
+  it('Today, Lists and Calendar keep the tag/list/due filter; Tags does not', () => {
+    render(
+      <MemoryRouter initialEntries={['/today?tags=home&mode=all&month=2026-12']}>
+        <TabBar />
+      </MemoryRouter>,
+    );
+    const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+    expect(href('Today')).toBe('/today?tags=home&mode=all');
+    expect(href('Lists')).toBe('/lists?tags=home&mode=all');
+    expect(href('Calendar')).toBe('/calendar?tags=home&mode=all');
+    expect(href('Tags')).toBe('/tags');
+  });
+});

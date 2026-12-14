@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   bucketize,
   headerDate,
@@ -6,29 +6,32 @@ import {
   viewTitle,
   type ID,
   type TaskFilter,
+  type TaskView,
 } from '@kaam/shared';
 import {
   Button,
-  Card,
   Checkbox,
   EmptyState,
   IconButton,
-  SectionHeader,
   Segmented,
   TagChip,
   Icon,
+  VirtualGroups,
+  showToast,
+  type RowInfo,
+  type VirtualGroupsHandle,
 } from '../../components';
 import { DesktopShell } from '../../app/DesktopShell';
 import { Sidebar } from '../../app/Sidebar';
+import { useTaskActions } from '../../app/useTaskActions';
+import { useUrlFilter } from '../../app/useUrlFilter';
 import { useLists, useSmartLists, useTags, useTaskViews, useToday } from '../../data';
 import { DesktopProviders } from './DesktopProviders';
-import { useTaskActions, useTaskView } from './hooks';
+import { useTaskView } from './hooks';
 import { QuickAdd } from './QuickAdd';
 import { useShortcut } from './shortcuts';
 import { TaskDetails } from './TaskDetails';
 import { TaskRow, type RowActions } from './TaskRow';
-import { useUrlFilter } from './useUrlFilter';
-import { useUi } from './ui';
 import styles from './TasksPage.module.css';
 
 export function emptyCopy(filter: TaskFilter): { title: string; body: string } {
@@ -52,6 +55,10 @@ export function emptyCopy(filter: TaskFilter): { title: string; body: string } {
   return { title: 'No tasks yet', body: 'Type in the box above to add your first one.' };
 }
 
+/** Below this width the details panel no longer fits beside the list and opens as a drawer. */
+const DETAILS_INLINE_MIN = 1128;
+const taskKey = (v: TaskView) => v.task.id;
+
 function TasksInner() {
   const today = useToday();
   const url = useUrlFilter();
@@ -59,12 +66,12 @@ function TasksInner() {
   const lists = useLists();
   const smartLists = useSmartLists();
   const tags = useTags();
-  const { toast } = useUi();
   const taskActions = useTaskActions();
 
   const views = useTaskViews(filter, today);
   const baseFilter = useMemo(() => ({ ...filter, tagIds: [] }), [filter]);
   const base = useTaskViews(baseFilter, today);
+  // Rows inside a group stay in time order (see sortViews): the group is a day, the order is the day's.
   const groups = useMemo(() => bucketize(views, today), [views, today]);
   const selView = useTaskView(sel);
 
@@ -80,12 +87,25 @@ function TasksInner() {
   });
 
   const { setSel } = url;
+  const list = useRef<VirtualGroupsHandle>(null);
+  const [activeId, setActiveId] = useState<ID | null>(null);
+  // The list has one Tab stop: the selected row, else the last row that had focus, else the first.
+  const firstId = views[0]?.task.id ?? null;
+  const has = (id: ID | null) => !!id && views.some((v) => v.task.id === id);
+  const tabId = has(sel) ? sel : has(activeId) ? activeId : firstId;
+
+  // Rows outside the window are not in the DOM: scroll to one, then focus it once it is.
   const focusRow = useCallback((id: ID) => {
-    requestAnimationFrame(() => {
+    list.current?.scrollToKey(id);
+    let tries = 0;
+    const tick = () => {
       const el = document.getElementById(`task-title-${id}`);
-      el?.focus();
-      el?.scrollIntoView?.({ block: 'nearest' });
-    });
+      if (el) {
+        el.focus();
+        el.scrollIntoView?.({ block: 'nearest' });
+      } else if (++tries < 30) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }, []);
 
   const rowActions = useMemo<RowActions>(
@@ -107,6 +127,7 @@ function TasksInner() {
         });
       },
       clear: () => setSel(null),
+      activate: setActiveId,
     }),
     [setSel, taskActions, focusRow],
   );
@@ -140,9 +161,9 @@ function TasksInner() {
     clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlashId(null), 1800);
     requestAnimationFrame(() => {
-      const row = document.querySelector(`[data-task-id="${id}"]`);
-      if (row) (row as HTMLElement).scrollIntoView?.({ block: 'nearest' });
-      else toast({ message: 'Task added' });
+      // A new row is in the list unless the filter hides it.
+      if (live.current.ids.includes(id)) list.current?.scrollToKey(id);
+      else showToast({ message: 'Task added' });
     });
   };
 
@@ -166,6 +187,22 @@ function TasksInner() {
   });
   const listParams = url.paramsFor();
 
+  const renderRow = useCallback(
+    (v: TaskView, info: RowInfo): ReactNode => (
+      <TaskRow
+        view={v}
+        today={today}
+        selected={v.task.id === sel}
+        flash={v.task.id === flashId}
+        tabStop={v.task.id === tabId}
+        pos={info.pos}
+        size={info.size}
+        actions={rowActions}
+      />
+    ),
+    [today, sel, flashId, tabId, rowActions],
+  );
+
   const aside = sel ? (
     selView ? (
       <TaskDetails
@@ -188,7 +225,13 @@ function TasksInner() {
   ) : undefined;
 
   return (
-    <DesktopShell sidebar={<Sidebar />} aside={aside} asideLabel="Task details">
+    <DesktopShell
+      sidebar={<Sidebar />}
+      aside={aside}
+      asideLabel="Task details"
+      asideDrawerBelow={DETAILS_INLINE_MIN}
+      onAsideClose={() => setSel(null)}
+    >
       <div className={styles.top}>
         <div className={styles.heading}>
           <div className={styles.date}>{headerDate(today)}</div>
@@ -260,23 +303,21 @@ function TasksInner() {
         </label>
       </div>
 
-      {groups.map((g) => (
-        <section key={g.key} className={styles.group} aria-label={g.label}>
-          <SectionHeader title={g.label} sub={g.sub} />
-          <Card role="list" aria-label={`${g.label} tasks`}>
-            {g.items.map((v) => (
-              <TaskRow
-                key={v.task.id}
-                view={v}
-                today={today}
-                selected={v.task.id === sel}
-                flash={v.task.id === flashId}
-                actions={rowActions}
-              />
-            ))}
-          </Card>
-        </section>
-      ))}
+      {groups.length > 0 && (
+        <VirtualGroups
+          groups={groups}
+          itemKey={taskKey}
+          renderItem={renderRow}
+          scroller="window"
+          headerVariant="desktop"
+          radius={12}
+          groupGap={18}
+          estimateRow={52}
+          estimateHeader={40}
+          keepKey={tabId}
+          handleRef={list}
+        />
+      )}
       {groups.length === 0 && <EmptyState title={empty.title} body={empty.body} />}
     </DesktopShell>
   );

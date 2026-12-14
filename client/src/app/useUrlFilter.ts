@@ -1,46 +1,32 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import {
+  DEFAULT_FILTER,
   filterFromSearchParams,
-  filterToSearchParams,
   type ID,
-  type Tag,
   type TaskFilter,
   type ViewKey,
 } from '@kaam/shared';
-import { useTags } from '../../data';
+import { paramsWithFilter, pickFilterSearch, toggleId } from '../data/urlFilter';
+import { useTags } from '../data';
 
-/** The URL keys that make up a filter; everything else (`sel`, `month`, …) is left alone. */
-export const FILTER_KEYS = ['view', 'tags', 'mode', 'lists', 'due', 'done', 'q'] as const;
-
-/** Returns `params` with the filter keys replaced by `filter`'s (the default view is left out). */
-export function paramsWithFilter(
-  params: URLSearchParams,
-  filter: TaskFilter,
-  tags: Tag[],
-): URLSearchParams {
-  const next = new URLSearchParams(params);
-  for (const k of FILTER_KEYS) next.delete(k);
-  const fp = new URLSearchParams(
-    filterToSearchParams(filter, (id) => tags.find((t) => t.id === id)?.name).toString(),
+/** True when the filter narrows the tasks beyond the view: tags, match mode, lists, due range, done. */
+export function isFilterActive(f: TaskFilter): boolean {
+  return (
+    f.tagIds.length > 0 || f.mode !== 'any' || f.listIds.length > 0 || f.due !== 'any' || f.showDone
   );
-  fp.forEach((v, k) => {
-    if (k === 'view' && v === 'all') return;
-    next.set(k, v);
-  });
-  return next;
-}
-
-export function toggleId(ids: ID[], id: ID): ID[] {
-  return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
 }
 
 export interface UrlFilter {
+  /** The filter in the URL. The same object while its content is unchanged. */
   filter: TaskFilter;
   /** The selected task id (`sel`), or null. */
   sel: ID | null;
-  params: URLSearchParams;
-  /** Replaces part of the filter. Chip toggles use replace; view changes pass `{ push: true }`. */
+  /** True when any of tags/mode/lists/due/done is set (the view and the search do not count). */
+  active: boolean;
+  /** "?tags=..." for just the carried filter keys of the current URL, or "". */
+  filterSearch: string;
+  /** Replaces part of the filter. Chip toggles replace; `{ push: true }` adds a history entry and clears `sel`. */
   update: (patch: Partial<TaskFilter>, opts?: { push?: boolean }) => void;
   setView: (view: ViewKey) => void;
   toggleTag: (tagId: ID) => void;
@@ -48,7 +34,12 @@ export interface UrlFilter {
   clearTags: () => void;
   setSearch: (q: string) => void;
   setSel: (id: ID | null) => void;
-  /** URL search string for the same filter on another page. */
+  /** Puts tags, mode, lists, due and done back to their defaults. */
+  reset: () => void;
+  /**
+   * The filter (with `patch` applied) as URL params for a link to another page. Built from this
+   * render's filter and tags, so a link never lags a click.
+   */
   paramsFor: (patch?: Partial<TaskFilter>) => URLSearchParams;
 }
 
@@ -66,7 +57,9 @@ export function useUrlFilter(): UrlFilter {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const filter = useMemo(() => parsed, [key]);
   const sel = params.get('sel') || null;
+  const filterSearch = pickFilterSearch(`?${params.toString()}`);
 
+  // Event handlers read the newest values from here; nothing rendered does.
   const latest = useRef({ params, filter, tags });
   useLayoutEffect(() => {
     latest.current = { params, filter, tags };
@@ -95,6 +88,21 @@ export function useUrlFilter(): UrlFilter {
   const setMode = useCallback((mode: 'any' | 'all') => write({ mode }, false, false), [write]);
   const clearTags = useCallback(() => write({ tagIds: [] }, false, false), [write]);
   const setSearch = useCallback((search: string) => write({ search }, false, false), [write]);
+  const reset = useCallback(
+    () =>
+      write(
+        {
+          tagIds: DEFAULT_FILTER.tagIds,
+          mode: DEFAULT_FILTER.mode,
+          listIds: DEFAULT_FILTER.listIds,
+          due: DEFAULT_FILTER.due,
+          showDone: DEFAULT_FILTER.showDone,
+        },
+        false,
+        false,
+      ),
+    [write],
+  );
   const setSel = useCallback(
     (id: ID | null) => {
       const next = new URLSearchParams(latest.current.params);
@@ -104,15 +112,17 @@ export function useUrlFilter(): UrlFilter {
     },
     [setParams],
   );
-  const paramsFor = useCallback((patch?: Partial<TaskFilter>) => {
-    const { filter: f, tags: t } = latest.current;
-    return paramsWithFilter(new URLSearchParams(), { ...f, ...patch }, t);
-  }, []);
+  const paramsFor = useCallback(
+    (patch?: Partial<TaskFilter>) =>
+      paramsWithFilter(new URLSearchParams(), { ...filter, ...patch }, tags),
+    [filter, tags],
+  );
 
   return {
     filter,
     sel,
-    params,
+    active: isFilterActive(filter),
+    filterSearch,
     update,
     setView,
     toggleTag,
@@ -120,6 +130,7 @@ export function useUrlFilter(): UrlFilter {
     clearTags,
     setSearch,
     setSel,
+    reset,
     paramsFor,
   };
 }

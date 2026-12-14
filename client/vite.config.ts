@@ -35,9 +35,47 @@ export default defineConfig({
       },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
+        // The plugin asks for a single-file worker with the old `inlineDynamicImports` flag; say it
+        // the current way (`codeSplitting: false`) so the build prints no deprecation warning.
+        buildPlugins: {
+          rollup: [
+            {
+              name: 'kaam-sw-single-file',
+              outputOptions(o) {
+                const { inlineDynamicImports, ...rest } = o as Record<string, unknown>;
+                return inlineDynamicImports
+                  ? ({ ...rest, codeSplitting: false } as typeof o)
+                  : null;
+              },
+            },
+          ],
+        },
       },
     }),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Long-lived libraries get their own files, so an app update does not re-download them.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react',
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'router',
+              test: /node_modules[\\/](react-router|@remix-run)[\\/]/,
+              priority: 25,
+            },
+            { name: 'markdown', test: /node_modules[\\/](marked|dompurify)[\\/]/, priority: 20 },
+            { name: 'zod', test: /node_modules[\\/]zod[\\/]/, priority: 20 },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

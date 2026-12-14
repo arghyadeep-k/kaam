@@ -1,11 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { TAG_PALETTE, type Tag } from '@kaam/shared';
-import { Button, Card, EmptyState, cx } from '../../components';
+import { Button, Card, EmptyState, Sheet, confirm, cx } from '../../components';
 import { createTag, deleteTag, updateTag, useNavCounts, useTags, useToday } from '../../data';
-import { ConfirmDialog } from './Dialogs';
 import { PhoneFrame } from './PhoneFrame';
-import { Sheet } from './Sheet';
 import phone from './phone.module.css';
 import styles from './TagsScreen.module.css';
 
@@ -26,7 +24,6 @@ function TagSheet({
     tag?.color ?? TAG_PALETTE[tags.length % TAG_PALETTE.length] ?? TAG_PALETTE[0],
   );
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const clean = name.trim().replace(/^#/, '').toLowerCase();
 
   const save = async () => {
@@ -43,9 +40,22 @@ function TagSheet({
     }
   };
 
+  const remove = async () => {
+    if (!tag) return;
+    const ok = await confirm({
+      title: 'Delete tag?',
+      body: `#${tag.name} will be removed from all tasks that use it.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    await deleteTag(tag.id);
+    onClose();
+  };
+
   return (
     <Sheet
-      label={tag ? `Edit #${tag.name}` : 'New tag'}
+      title={tag ? `Edit #${tag.name}` : 'New tag'}
       onClose={onClose}
       focusSel="[data-autofocus]"
       keyboardAware
@@ -104,7 +114,7 @@ function TagSheet({
         )}
         <div className={styles.actions}>
           {tag && (
-            <Button variant="dangerText" size="xl" onClick={() => setConfirmDelete(true)}>
+            <Button variant="dangerText" size="xl" onClick={() => void remove()}>
               Delete tag
             </Button>
           )}
@@ -117,19 +127,6 @@ function TagSheet({
           </Button>
         </div>
       </form>
-      {confirmDelete && tag && (
-        <ConfirmDialog
-          title="Delete tag?"
-          body={`#${tag.name} will be removed from all tasks that use it.`}
-          confirmLabel="Delete"
-          danger
-          onClose={() => setConfirmDelete(false)}
-          onConfirm={async () => {
-            await deleteTag(tag.id);
-            onClose();
-          }}
-        />
-      )}
     </Sheet>
   );
 }

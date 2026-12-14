@@ -36,6 +36,13 @@ export default defineConfig({
       use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
     },
     {
+      // axe-core over the desktop and phone screens, light and dark (own file: it opens both layouts).
+      name: 'a11y',
+      testMatch: 'a11y.spec.ts',
+      timeout: 120_000,
+      use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
+    },
+    {
       // The phone screens against the production server and built PWA, 390x844 with touch.
       name: 'phone-e2e',
       testMatch: 'phone.*.spec.ts',

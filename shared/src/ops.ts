@@ -50,7 +50,7 @@ export function entityDefaults<E extends EntityName>(entity: E, id: ID): EntityM
       row = { ...base, name: '', sort: 0, createdAt: EPOCH };
       break;
     case 'tag':
-      row = { ...base, name: '', color: '#000000' };
+      row = { ...base, name: '', color: '#000000', sort: 0 };
       break;
     case 'taskTag': {
       const i = id.indexOf(':');
@@ -231,6 +231,7 @@ const fieldSchemas = {
         'must start with a lowercase letter, then letters, digits, _ or - (max 40)',
       ),
     color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'must be a #RRGGBB colour'),
+    sort: z.number().finite(),
   }),
   taskTag: z.strictObject({ taskId: idS, tagId: idS }),
   subtask: z.strictObject({

@@ -5,9 +5,6 @@
   min-height: 52px;
   padding: 0 14px;
 }
-.row + .row {
-  border-top: 1px solid var(--divider);
-}
 .selected {
   background: var(--sel);
   box-shadow: inset 3px 0 0 var(--accent);

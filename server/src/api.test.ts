@@ -30,7 +30,8 @@ describe('CRUD', () => {
     expect(t).toMatchObject({
       title: 'Call plumber',
       list: 'Personal',
-      tags: ['errands', 'home'],
+      // Tags come back in display order: the order they were created in.
+      tags: ['home', 'errands'],
       dueDate: '2026-12-18',
       dueTime: '09:00',
       done: false,
@@ -40,7 +41,8 @@ describe('CRUD', () => {
       name: string;
       color: string;
     }[];
-    expect(tags.map((x) => x.name).sort()).toEqual(['errands', 'home']);
+    expect(tags.map((x) => x.name)).toEqual(['home', 'errands']);
+    expect(tags.map((x) => (x as { sort?: number }).sort)).toEqual([0, 1]);
     expect(tags.find((x) => x.name === 'home')?.color).toBe(TAG_PALETTE[0]);
     expect(tags.find((x) => x.name === 'errands')?.color).toBe(TAG_PALETTE[1]);
     const lists = (await (await app.request('/api/lists')).json()) as { name: string }[];
@@ -172,6 +174,19 @@ describe('CRUD', () => {
     };
     expect(tg).toMatchObject({ name: 'work', color: TAG_PALETTE[0] });
     expect((await app.request('/api/tags', json({ name: 'work' }))).status).toBe(409);
+    // New tags go to the end of the order, and the list comes back in that order.
+    const second = (await (
+      await app.request('/api/tags', json({ name: 'a-first-by-name' }))
+    ).json()) as {
+      sort: number;
+    };
+    expect((tg as unknown as { sort: number }).sort).toBe(0);
+    expect(second.sort).toBe(1);
+    const listed = (await (await app.request('/api/tags')).json()) as { name: string }[];
+    expect(listed.map((t) => t.name)).toEqual(['work', 'a-first-by-name']);
+    await app.request(`/api/tags/${(second as unknown as { id: string }).id}`, {
+      method: 'DELETE',
+    });
     expect(
       await (await app.request(`/api/tags/${tg.id}`, patch({ color: '#112233' }))).json(),
     ).toMatchObject({ color: '#112233' });
@@ -356,6 +371,10 @@ describe('seed', () => {
       urgent: '#B91C1C',
       bills: '#A16207',
     });
+    // The design's tag order: work, home, homelab, errands, urgent, bills.
+    expect(
+      [...p.changes.tag].sort((a, b) => a.sort - b.sort).map((t) => `${t.sort}:${t.name}`),
+    ).toEqual(['0:work', '1:home', '2:homelab', '3:errands', '4:urgent', '5:bills']);
     expect(p.changes.task).toHaveLength(18);
     expect(p.changes.task.filter((t) => t.done)).toHaveLength(4);
     expect(p.changes.subtask).toHaveLength(3);

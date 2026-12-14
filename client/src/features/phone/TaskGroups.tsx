@@ -1,22 +1,41 @@
-import type { Bucket, ISODate } from '@kaam/shared';
-import { Card, SectionHeader } from '../../components';
+import { useCallback, type ReactNode } from 'react';
+import type { Bucket, ISODate, TaskView } from '@kaam/shared';
+import { VirtualGroups, type RowInfo } from '../../components';
 import { TaskRow } from './TaskRow';
-import styles from './TaskGroups.module.css';
 
-/** The bucketed groups of task cards shared by Today and the Lists tab. */
-export function TaskGroups({ buckets, today }: { buckets: Bucket[]; today: ISODate }) {
+const taskKey = (v: TaskView) => v.task.id;
+
+/**
+ * The bucketed groups of task cards shared by Today and the Lists tab. Only the rows near the
+ * viewport are rendered; `scroller` is the element that scrolls them.
+ */
+export function TaskGroups({
+  buckets,
+  today,
+  scroller,
+}: {
+  buckets: Bucket[];
+  today: ISODate;
+  scroller: HTMLElement | null;
+}) {
+  const renderItem = useCallback(
+    (v: TaskView, info: RowInfo): ReactNode => (
+      <TaskRow view={v} today={today} pos={info.pos} size={info.size} />
+    ),
+    [today],
+  );
+  if (buckets.length === 0) return null;
   return (
-    <>
-      {buckets.map((b) => (
-        <section key={b.key} className={styles.group} aria-label={b.label}>
-          <SectionHeader variant="phone" title={b.label} sub={b.sub} />
-          <Card variant="phone">
-            {b.items.map((v, i) => (
-              <TaskRow key={v.task.id} view={v} today={today} divider={i > 0} />
-            ))}
-          </Card>
-        </section>
-      ))}
-    </>
+    <VirtualGroups
+      groups={buckets}
+      itemKey={taskKey}
+      renderItem={renderItem}
+      scroller={scroller}
+      headerVariant="phone"
+      radius={14}
+      groupGap={20}
+      estimateRow={66}
+      estimateHeader={36}
+    />
   );
 }

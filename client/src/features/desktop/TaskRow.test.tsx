@@ -21,7 +21,14 @@ const task = (over: Partial<Task> = {}): Task => ({
   repeatOf: null,
   ...over,
 });
-const tag: Tag = { id: 'G1', updatedAt: '', deleted: false, name: 'home', color: '#C2410C' };
+const tag: Tag = {
+  id: 'G1',
+  updatedAt: '',
+  deleted: false,
+  name: 'home',
+  color: '#C2410C',
+  sort: 0,
+};
 const view = (t: Task): TaskView => ({
   task: t,
   list: { id: 'L1', updatedAt: '', deleted: false, name: 'Personal', sort: 1, createdAt: '' },
@@ -29,18 +36,27 @@ const view = (t: Task): TaskView => ({
   tagIds: [tag.id],
   subtasks: [],
 });
+const stop = { tabStop: true, pos: 1, size: 1 };
 const actions = (): RowActions => ({
   select: vi.fn(),
   toggle: vi.fn(),
   move: vi.fn(),
   remove: vi.fn(),
   clear: vi.fn(),
+  activate: vi.fn(),
 });
 
 describe('TaskRow', () => {
   it('shows the row content and marks the selected row', () => {
     render(
-      <TaskRow view={view(task())} today="2026-12-14" selected flash={false} actions={actions()} />,
+      <TaskRow
+        view={view(task())}
+        today="2026-12-14"
+        selected
+        flash={false}
+        {...stop}
+        actions={actions()}
+      />,
     );
     const row = screen.getByRole('listitem');
     expect(row).toHaveAttribute('aria-current', 'true');
@@ -59,6 +75,7 @@ describe('TaskRow', () => {
         today="2026-12-14"
         selected={false}
         flash={false}
+        {...stop}
         actions={actions()}
       />,
     );
@@ -69,7 +86,14 @@ describe('TaskRow', () => {
     const a = actions();
     const user = userEvent.setup();
     render(
-      <TaskRow view={view(task())} today="2026-12-14" selected={false} flash={false} actions={a} />,
+      <TaskRow
+        view={view(task())}
+        today="2026-12-14"
+        selected={false}
+        flash={false}
+        {...stop}
+        actions={a}
+      />,
     );
     await user.click(screen.getByRole('button', { name: 'Pay electric bill' }));
     expect(a.select).toHaveBeenCalledWith('T1');
@@ -80,7 +104,16 @@ describe('TaskRow', () => {
   it('handles Space, arrows, Delete and Escape on the title button', async () => {
     const a = actions();
     const user = userEvent.setup();
-    render(<TaskRow view={view(task())} today="2026-12-14" selected flash={false} actions={a} />);
+    render(
+      <TaskRow
+        view={view(task())}
+        today="2026-12-14"
+        selected
+        flash={false}
+        {...stop}
+        actions={a}
+      />,
+    );
     screen.getByRole('button', { name: 'Pay electric bill' }).focus();
     await user.keyboard(' ');
     expect(a.toggle).toHaveBeenCalledTimes(1);
@@ -95,10 +128,61 @@ describe('TaskRow', () => {
     expect(a.clear).toHaveBeenCalled();
   });
 
+  it('is one Tab stop per list: only the tab-stop row focuses its title; the checkbox never does', async () => {
+    const a = actions();
+    const user = userEvent.setup();
+    render(
+      <div>
+        <TaskRow
+          view={view(task())}
+          today="2026-12-14"
+          selected={false}
+          flash={false}
+          tabStop
+          pos={1}
+          size={2}
+          actions={a}
+        />
+        <TaskRow
+          view={view(task({ id: 'T2', title: 'Second' }))}
+          today="2026-12-14"
+          selected={false}
+          flash={false}
+          tabStop={false}
+          pos={2}
+          size={2}
+          actions={a}
+        />
+      </div>,
+    );
+    expect(screen.getByRole('button', { name: 'Pay electric bill' })).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
+    expect(screen.getByRole('button', { name: 'Second' })).toHaveAttribute('tabindex', '-1');
+    for (const c of screen.getAllByRole('checkbox')) expect(c).toHaveAttribute('tabindex', '-1');
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Pay electric bill' })).toHaveFocus();
+    expect(a.activate).toHaveBeenCalledWith('T1');
+    // list semantics
+    const items = screen.getAllByRole('listitem');
+    expect(items[1]).toHaveAttribute('aria-posinset', '2');
+    expect(items[1]).toHaveAttribute('aria-setsize', '2');
+  });
+
   it('Space on the checkbox toggles exactly once', async () => {
     const a = actions();
     const user = userEvent.setup();
-    render(<TaskRow view={view(task())} today="2026-12-14" selected flash={false} actions={a} />);
+    render(
+      <TaskRow
+        view={view(task())}
+        today="2026-12-14"
+        selected
+        flash={false}
+        {...stop}
+        actions={a}
+      />,
+    );
     screen.getByRole('checkbox').focus();
     await user.keyboard(' ');
     expect(a.toggle).toHaveBeenCalledTimes(1);
@@ -111,6 +195,7 @@ describe('TaskRow', () => {
         today="2026-12-14"
         selected={false}
         flash={false}
+        {...stop}
         actions={actions()}
       />,
     );

@@ -1,7 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { todayISO } from '@kaam/shared';
-import { Button, Card, Icon, Segmented } from '../../components';
+import {
+  Button,
+  Card,
+  ConfirmHost,
+  FeedUrlField,
+  Icon,
+  Segmented,
+  ToastRegion,
+  buildFeedUrl,
+  confirm,
+  showToast,
+  useFeedNote,
+} from '../../components';
 import { SyncStatus, useServerName } from '../../app/SyncStatus';
 import { useTheme, type ThemeSetting } from '../../app/ThemeProvider';
 import {
@@ -13,15 +25,15 @@ import {
   useSyncActions,
   useSyncStatus,
 } from '../../data';
-import { buildFeedUrl } from '../desktop/calendarModel';
-import { FeedUrlField, useFeedNote } from '../desktop/FeedBox';
-import { UiProvider, useUi } from '../desktop/ui';
 import styles from './SettingsPage.module.css';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
   return (
-    <section className={styles.section}>
-      <h2 className={styles.h2}>{title}</h2>
+    <section className={styles.section} aria-labelledby={id}>
+      <h2 id={id} className={styles.h2}>
+        {title}
+      </h2>
       <Card className={styles.card}>{children}</Card>
     </section>
   );
@@ -68,7 +80,6 @@ function SettingsInner() {
   const status = useSyncStatus();
   const ds = useDataset();
   const { syncNow } = useSyncActions();
-  const { confirm, toast } = useUi();
   const [authRequired, setAuthRequired] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const note = useFeedNote();
@@ -113,14 +124,17 @@ function SettingsInner() {
     if (!ok) return;
     try {
       await rotateFeedToken();
-      toast({ message: 'Feed token rotated. Copy the new address.' });
+      showToast({ message: 'Feed token rotated. Copy the new address.' });
     } catch (e) {
-      toast({ message: e instanceof Error ? e.message : "Couldn't rotate the token." });
+      showToast({
+        message: e instanceof Error ? e.message : "Couldn't rotate the token.",
+        tone: 'error',
+      });
     }
   };
 
   return (
-    <div className={styles.page}>
+    <main className={styles.page}>
       <header className={styles.header}>
         <Link to="/" className={styles.back}>
           <Icon name="chevron-left" size={16} />
@@ -201,15 +215,17 @@ function SettingsInner() {
           <span>{version ? `Kaam ${version}` : 'Kaam'}</span>
         </Row>
       </Section>
-    </div>
+    </main>
   );
 }
 
 /** `/settings`: one responsive column that works in both the desktop and phone layouts. */
 export function SettingsPage() {
   return (
-    <UiProvider>
+    <>
       <SettingsInner />
-    </UiProvider>
+      <ToastRegion placement="desktop" />
+      <ConfirmHost />
+    </>
   );
 }

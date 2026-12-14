@@ -31,7 +31,7 @@ test('quick-add of the design sample line', async ({ device, server }) => {
   await expect(row).toBeVisible();
   await expect(row).toContainText('Personal');
   await expect(row).toContainText('home');
-  await expect(page.getByRole('region', { name: 'This week' })).toContainText('Call plumber');
+  await expect(page.getByRole('list', { name: 'This week tasks' })).toContainText('Call plumber');
 
   await expect
     .poll(async () => (await server.tasks()).find((t) => t.title === 'Call plumber')?.tags)
@@ -77,14 +77,19 @@ test('edit a task in the details panel and keep the edits across a reload and an
   await expect(panel.getByRole('heading', { level: 2 })).toContainText('Pay electric bill');
 
   // title
-  await panel.getByRole('button', { name: /Edit title/ }).click();
+  await panel.getByRole('heading', { level: 2 }).click();
   await panel.getByRole('textbox', { name: 'Task title' }).fill('Pay electric bill (Dec)');
   await page.keyboard.press('Enter');
   await expect(panel.getByRole('heading', { level: 2 })).toContainText('Pay electric bill (Dec)');
 
   // due date
-  await panel.getByLabel('Due', { exact: true }).fill('2026-12-22');
-  await expect(panel.getByText('Tue, Dec 22')).toBeVisible();
+  await panel.getByRole('button', { name: /^Due:/ }).click();
+  await page.getByRole('dialog', { name: 'Due date' }).getByLabel('Date').fill('2026-12-22');
+  await page
+    .getByRole('dialog', { name: 'Due date' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  await expect(panel.getByRole('button', { name: /^Due: Tue, Dec 22/ })).toBeVisible();
 
   // tag
   await panel.getByRole('button', { name: '+ Add tag' }).click();
@@ -227,4 +232,93 @@ test('sidebar lists: add, rename and delete a list, filter by list', async ({ de
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(nav.getByRole('link', { name: /^Chores/ })).toHaveCount(0);
+});
+
+test('quick-add: rapid entries with no delay between keys are all created, none merged', async ({
+  device,
+  server,
+}) => {
+  const { page } = await device();
+  await openApp(page, '/tasks');
+  const input = page.getByRole('textbox', { name: 'Quick add a task' });
+  await input.click();
+  const names = ['kilo', 'lima', 'mike', 'november', 'oscar', 'papa'];
+  for (const t of names) {
+    await page.keyboard.type(t, { delay: 0 });
+    await page.keyboard.press('Enter');
+  }
+  await expect(input).toHaveValue('');
+  await expect
+    .poll(async () => (await server.tasks()).filter((t) => names.includes(t.title)).length)
+    .toBe(names.length);
+});
+
+test('below 1128px the details open as a drawer that closes with Escape', async ({ device }) => {
+  const { page } = await device();
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await openApp(page, '/tasks');
+  await page.getByRole('button', { name: 'Pay electric bill', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Task details' });
+  await expect(drawer).toBeVisible();
+  // (it slides in, so wait for it to settle)
+  await expect
+    .poll(async () => {
+      const box = (await drawer.boundingBox())!;
+      return [Math.round(box.x + box.width), Math.round(box.width)];
+    })
+    .toEqual([1024, 400]);
+  // focus is inside it
+  await expect
+    .poll(() => page.evaluate(() => !!document.activeElement?.closest('dialog[open]')))
+    .toBe(true);
+  await expect(drawer.getByRole('heading', { level: 2 })).toContainText('Pay electric bill');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(page).not.toHaveURL(/sel=/);
+  // and at 1200px it is the inline panel again
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.getByRole('button', { name: 'Pay electric bill', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Task details' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('the task list is one Tab stop; arrows move inside it', async ({ device }) => {
+  const { page } = await device();
+  await openApp(page, '/tasks');
+  const stops = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('[role="listitem"] button')].filter(
+        (b) => (b as HTMLElement).tabIndex === 0,
+      ).length,
+  );
+  expect(stops).toBe(1);
+  const first = page.getByRole('listitem').first().locator('button[id^="task-title-"]');
+  await first.focus();
+  await page.keyboard.press('ArrowDown');
+  // focus moves on (a frame later), to exactly one other title button
+  await expect(first).not.toBeFocused();
+  await expect(page.locator('button[id^="task-title-"]:focus')).toHaveCount(1);
+  // the roving stop followed the focus
+  const stops2 = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('[role="listitem"] button')].filter(
+        (b) => (b as HTMLElement).tabIndex === 0,
+      ).length,
+  );
+  expect(stops2).toBe(1);
+});
+
+test('the sidebar Today link carries no tags after Clear', async ({ device }) => {
+  const { page } = await device();
+  await openApp(page, '/tasks');
+  const today = page
+    .getByRole('navigation', { name: 'Views' })
+    .getByRole('link', { name: /^Today/ });
+  await page.getByRole('button', { name: '#homelab', exact: true }).click();
+  await page.getByRole('button', { name: '#urgent', exact: true }).click();
+  await expect(today).toHaveAttribute('href', /tags=homelab%2Curgent/);
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(today).not.toHaveAttribute('href', /tags/);
+  await today.click();
+  await expect(page).not.toHaveURL(/tags=/);
 });

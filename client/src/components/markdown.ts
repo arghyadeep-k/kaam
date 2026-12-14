@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 
 let hooked = false;
 
-/** Markdown to sanitised HTML. Links open in a new tab. */
+/** Markdown to sanitised HTML. Links open in a new tab; form controls are dropped. */
 export function renderMarkdown(src: string): string {
   if (!hooked) {
     hooked = true;
@@ -15,5 +15,7 @@ export function renderMarkdown(src: string): string {
     });
   }
   const html = marked.parse(src, { async: false, breaks: true, gfm: true });
-  return DOMPurify.sanitize(html);
+  return DOMPurify.sanitize(html, {
+    FORBID_TAGS: ['form', 'input', 'button', 'textarea', 'select'],
+  });
 }

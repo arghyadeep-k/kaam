@@ -18,3 +18,23 @@ export { TextInput, type TextInputProps } from './TextInput';
 export { SyncDot, type SyncDotProps } from './SyncDot';
 export { VisuallyHidden, type VisuallyHiddenProps } from './VisuallyHidden';
 export { cx } from './cx';
+export {
+  Modal,
+  Sheet,
+  Drawer,
+  useModalDialog,
+  type ModalProps,
+  type SheetProps,
+  type DrawerProps,
+} from './Dialog';
+export { ToastRegion, showToast, dismissToast, type ToastOptions } from './Toast';
+export { confirm, prompt, ConfirmHost, type ConfirmOptions, type PromptOptions } from './confirm';
+export { renderMarkdown } from './markdown';
+export { buildFeedUrl, FeedUrlField, useFeedNote } from './FeedUrl';
+export {
+  VirtualGroups,
+  type RowInfo,
+  type VirtualGroup,
+  type VirtualGroupsHandle,
+  type VirtualGroupsProps,
+} from './VirtualGroups';

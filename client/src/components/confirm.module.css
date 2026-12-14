@@ -1,0 +1,43 @@
+.body {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text2);
+}
+.label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text2);
+}
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--strong);
+  border-radius: 12px;
+  background: var(--input);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+@media (max-width: 720px) {
+  .actions button {
+    height: 44px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
+}

@@ -226,11 +226,12 @@ export function seed(store: Store): void {
     listIds.set(name, id);
     ops.push(createOp(clock, 'list', id, { name, sort, createdAt: localInstant(now) }));
   });
-  for (const [name, color] of Object.entries(TAGS)) {
+  // Object order is the design's tag order (work, home, homelab, errands, urgent, bills).
+  Object.entries(TAGS).forEach(([name, color], sort) => {
     const id = ulid();
     tagIds.set(name, id);
-    ops.push(createOp(clock, 'tag', id, { name, color }));
-  }
+    ops.push(createOp(clock, 'tag', id, { name, color, sort }));
+  });
 
   for (const t of TASKS) {
     const id = ulid();

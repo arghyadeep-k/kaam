@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import type { Tag, Task, TaskView } from '@kaam/shared';
-import {
-  DONE_DOT,
-  NO_TAG_DOT,
-  agendaDays,
-  groupByDate,
-  monthCells,
-  weekCells,
-} from './calendarModel';
+import { groupByDate, type Tag, type Task, type TaskView } from '@kaam/shared';
+import { DONE_DOT, NO_TAG_DOT, agendaDays, monthCells, weekCells } from './calendarModel';
 
 let n = 0;
 function view(dueDate: string | null, opts: { done?: boolean; tag?: string } = {}): TaskView {
   const id = `T${++n}`;
   const tags: Tag[] = opts.tag
-    ? [{ id: `tag-${opts.tag}`, name: opts.tag, color: opts.tag, updatedAt: '', deleted: false }]
+    ? [
+        {
+          id: `tag-${opts.tag}`,
+          name: opts.tag,
+          color: opts.tag,
+          sort: 0,
+          updatedAt: '',
+          deleted: false,
+        },
+      ]
     : [];
   const task = {
     id,

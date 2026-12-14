@@ -5,7 +5,9 @@ import {
   localInstant,
   makeOp,
   nextOccurrenceOps,
+  nextTagSort,
   normalizeTagName,
+  sortTags,
   successorId,
   TAG_PALETTE,
   taskTagId,
@@ -40,7 +42,7 @@ function run(store: Store, ops: AnyOp[]): void {
 class Plan {
   readonly ops: AnyOp[] = [];
   readonly lists: Pick<List, 'id' | 'name'>[];
-  readonly tags: Pick<Tag, 'id' | 'name'>[];
+  readonly tags: Pick<Tag, 'id' | 'name' | 'sort'>[];
   readonly clock: HLClock;
 
   constructor(private readonly store: Store) {
@@ -79,8 +81,9 @@ class Plan {
     if (found) return found.id;
     const id = ulid();
     const color = TAG_PALETTE[this.tags.length % TAG_PALETTE.length] as string;
-    this.ops.push(createOp(this.clock, 'tag', id, { name, color }));
-    this.tags.push({ id, name });
+    const sort = nextTagSort(this.tags);
+    this.ops.push(createOp(this.clock, 'tag', id, { name, color, sort }));
+    this.tags.push({ id, name, sort });
     return id;
   }
 
@@ -371,7 +374,7 @@ export function crudRoutes(store: Store): Hono {
   });
   const tagNameTaken = (name: string, exceptId?: ID) =>
     store.live('tag').some((t) => t.id !== exceptId && t.name === name);
-  r.get('/tags', (c) => c.json(store.live('tag').sort((a, b) => a.name.localeCompare(b.name))));
+  r.get('/tags', (c) => c.json(sortTags(store.live('tag'))));
   r.post('/tags', async (c) => {
     const b = await body(c, tagCreate);
     const tags = store.live('tag');
@@ -383,6 +386,7 @@ export function crudRoutes(store: Store): Hono {
       createOp(store.apiClock(), 'tag', id, {
         name,
         color: b.color ?? (TAG_PALETTE[tags.length % TAG_PALETTE.length] as string),
+        sort: nextTagSort(tags),
       }),
     ]);
     return c.json(store.get('tag', id)?.row, 201);

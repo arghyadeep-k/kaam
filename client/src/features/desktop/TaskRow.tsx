@@ -11,6 +11,8 @@ export interface RowActions {
   move: (id: ID, delta: 1 | -1) => void;
   remove: (id: ID, title: string) => void;
   clear: () => void;
+  /** The row (or something in it) took focus: it becomes the list's Tab stop. */
+  activate: (id: ID) => void;
 }
 
 export interface TaskRowProps {
@@ -19,6 +21,11 @@ export interface TaskRowProps {
   selected: boolean;
   /** Briefly highlighted after quick-add. */
   flash: boolean;
+  /** The list has one Tab stop (roving tabindex): this row's title button when true. */
+  tabStop: boolean;
+  /** 1-based position and count within the group, for the list semantics. */
+  pos: number;
+  size: number;
   actions: RowActions;
 }
 
@@ -55,7 +62,7 @@ export function rowKeyDown(e: KeyboardEvent<HTMLElement>, view: TaskView, action
   }
 }
 
-function TaskRowImpl({ view, today, selected, flash, actions }: TaskRowProps) {
+function TaskRowImpl({ view, today, selected, flash, tabStop, pos, size, actions }: TaskRowProps) {
   const { task } = view;
   const isToday = task.dueDate === today && !task.done;
   return (
@@ -63,19 +70,25 @@ function TaskRowImpl({ view, today, selected, flash, actions }: TaskRowProps) {
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       role="listitem"
+      aria-posinset={pos}
+      aria-setsize={size}
       data-task-id={task.id}
       aria-current={selected ? 'true' : undefined}
       className={cx(styles.row, selected && styles.selected, flash && styles.flash)}
       onKeyDown={(e) => rowKeyDown(e, view, actions)}
+      onFocus={() => actions.activate(task.id)}
     >
       <Checkbox
         checked={task.done}
         aria-label={`${task.done ? 'Mark not done' : 'Mark done'}: ${task.title}`}
+        // Space on the row's title toggles it, so the checkbox is not a Tab stop of its own.
+        tabIndex={-1}
         onCheckedChange={(v) => actions.toggle(task.id, v)}
       />
       <button
         type="button"
         id={`task-title-${task.id}`}
+        tabIndex={tabStop ? 0 : -1}
         className={cx(styles.title, task.done && styles.done)}
         onClick={() => actions.select(task.id)}
       >

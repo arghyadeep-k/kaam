@@ -12,16 +12,24 @@ import {
   type Tag,
   type Task,
 } from '@kaam/shared';
-import { Button, Checkbox, Icon, SectionHeader, TagPill, cx } from '../../components';
+import {
+  Button,
+  Checkbox,
+  Icon,
+  SectionHeader,
+  Sheet,
+  TagPill,
+  cx,
+  renderMarkdown,
+} from '../../components';
+import { useDraft } from '../../app/useDraft';
+import { guard, useTaskActions } from '../../app/useTaskActions';
 import {
   addSubtask,
   addTag,
   deleteSubtask,
-  deleteTask,
   removeTag,
-  setDone,
   setSubtaskDone,
-  undo,
   updateSubtask,
   updateTask,
   useDataset,
@@ -30,10 +38,6 @@ import {
   useTask,
   useToday,
 } from '../../data';
-import { renderNotes } from './markdown';
-import { Sheet } from './Sheet';
-import { showToast } from './Toasts';
-import { useDraft } from './useDraft';
 import styles from './TaskSheet.module.css';
 
 // ---- repeat presets ----
@@ -71,12 +75,11 @@ function ruleFor(choice: RepeatChoice, dayOfMonth: number, current: RepeatRule |
   }
 }
 
-function RepeatField({ task, today }: { task: Task; today: string }) {
-  const id = useId();
+function RepeatField({ task, today, id }: { task: Task; today: string; id: string }) {
   const day = parseISODate(task.dueDate ?? today).d;
   const choice = repeatChoice(task.repeat);
   const custom = task.repeat && task.repeat.kind !== 'monthlyOn' ? task.repeat : null;
-  const save = (rule: RepeatRule | null) => void updateTask(task.id, { repeat: rule });
+  const save = (rule: RepeatRule | null) => void guard(updateTask(task.id, { repeat: rule }));
   return (
     <>
       <select
@@ -141,7 +144,7 @@ function TagsField({ task, tags, all }: { task: Task; tags: Tag[]; all: Tag[] })
   const add = (name: string) => {
     const n = normalizeTagName(name);
     if (!n) return;
-    void addTag(task.id, n);
+    void guard(addTag(task.id, n));
     setText('');
   };
   return (
@@ -156,7 +159,7 @@ function TagsField({ task, tags, all }: { task: Task; tags: Tag[]; all: Tag[] })
                   type="button"
                   className={styles.removeTag}
                   aria-label={`Remove tag #${t.name}`}
-                  onClick={() => void removeTag(task.id, t.id)}
+                  onClick={() => void guard(removeTag(task.id, t.id))}
                 >
                   <Icon name="x" size={12} strokeWidth={2.25} />
                 </button>
@@ -216,9 +219,13 @@ function TagsField({ task, tags, all }: { task: Task; tags: Tag[]; all: Tag[] })
 // ---- subtasks ----
 
 function SubtaskRow({ sub }: { sub: Subtask }) {
-  const draft = useDraft(sub.title, (v) => {
-    if (v.trim() && v.trim() !== sub.title) void updateSubtask(sub.id, { title: v });
-  });
+  const draft = useDraft(
+    sub.title,
+    (v) => {
+      if (v.trim() && v.trim() !== sub.title) return guard(updateSubtask(sub.id, { title: v }));
+    },
+    { debounceMs: 600 },
+  );
   return (
     <li className={styles.subRow}>
       <Checkbox
@@ -226,23 +233,24 @@ function SubtaskRow({ sub }: { sub: Subtask }) {
         className={styles.hit}
         checked={sub.done}
         aria-label={sub.done ? `Mark not done: ${sub.title}` : `Mark done: ${sub.title}`}
-        onCheckedChange={(v) => void setSubtaskDone(sub.id, v)}
+        onCheckedChange={(v) => void guard(setSubtaskDone(sub.id, v))}
       />
       <input
         className={cx(styles.subInput, sub.done && styles.struck)}
         value={draft.value}
         aria-label={`Subtask: ${sub.title}`}
+        onFocus={draft.onFocus}
         onChange={(e) => draft.onChange(e.target.value)}
-        onBlur={draft.flush}
+        onBlur={draft.onBlur}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') draft.flush();
+          if (e.key === 'Enter') void draft.flush();
         }}
       />
       <button
         type="button"
         className={styles.iconBtn}
         aria-label={`Delete subtask: ${sub.title}`}
-        onClick={() => void deleteSubtask(sub.id)}
+        onClick={() => void guard(deleteSubtask(sub.id))}
       >
         <Icon name="x" size={16} />
       </button>
@@ -266,7 +274,7 @@ function SubtasksField({ taskId, subs }: { taskId: ID; subs: Subtask[] }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (!text.trim()) return;
-          void addSubtask(taskId, text);
+          void guard(addSubtask(taskId, text));
           setText('');
         }}
       >
@@ -287,9 +295,11 @@ function SubtasksField({ taskId, subs }: { taskId: ID; subs: Subtask[] }) {
 // ---- notes ----
 
 function NotesField({ task }: { task: Task }) {
-  const draft = useDraft(task.notes, (v) => void updateTask(task.id, { notes: v }), 600);
+  const draft = useDraft(task.notes, (v) => guard(updateTask(task.id, { notes: v })), {
+    debounceMs: 600,
+  });
   const [editing, setEditing] = useState(task.notes === '');
-  const html = useMemo(() => renderNotes(draft.value), [draft.value]);
+  const html = useMemo(() => renderMarkdown(draft.value), [draft.value]);
   return (
     <>
       <SectionHeader
@@ -301,7 +311,7 @@ function NotesField({ task }: { task: Task }) {
               type="button"
               className={styles.linkBtn}
               onClick={() => {
-                draft.flush();
+                void draft.flush();
                 setEditing((e) => !e);
               }}
             >
@@ -318,8 +328,9 @@ function NotesField({ task }: { task: Task }) {
           rows={5}
           placeholder="Add notes (Markdown works)"
           aria-label="Notes"
+          onFocus={draft.onFocus}
           onChange={(e) => draft.onChange(e.target.value)}
-          onBlur={draft.flush}
+          onBlur={draft.onBlur}
         />
       ) : (
         <div
@@ -341,7 +352,7 @@ export function TaskSheet({ id, onClose }: { id: ID; onClose: () => void }) {
   }, [task, onClose]);
   if (!task) return null;
   return (
-    <Sheet label="Task details" variant="full" closeButton onClose={onClose}>
+    <Sheet title="Task details" variant="full" closeButton onClose={onClose}>
       <TaskForm task={task} onClose={onClose} />
     </Sheet>
   );
@@ -372,6 +383,7 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
   const lists = useLists();
   const allTags = useTags();
   const uid = useId();
+  const actions = useTaskActions();
 
   const tags = useMemo(() => {
     const ids = new Set(ds.taskTags.filter((tt) => tt.taskId === task.id).map((tt) => tt.tagId));
@@ -385,23 +397,27 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
     [ds.subtasks, task.id],
   );
 
-  const title = useDraft(task.title, (v) => {
-    if (v.trim() && v.trim() !== task.title) void updateTask(task.id, { title: v });
-  });
+  const title = useDraft(
+    task.title,
+    (v) => {
+      if (v.trim() && v.trim() !== task.title) return guard(updateTask(task.id, { title: v }));
+    },
+    { debounceMs: 600 },
+  );
   const due = useDraft(
     task.dueDate ?? '',
-    (v) => void updateTask(task.id, v ? { dueDate: v } : { dueDate: null, dueTime: null }),
-    250,
+    (v) => guard(updateTask(task.id, v ? { dueDate: v } : { dueDate: null, dueTime: null })),
+    { debounceMs: 250 },
   );
   const time = useDraft(
     task.dueTime ?? '',
-    (v) => void updateTask(task.id, { dueTime: v || null }),
-    250,
+    (v) => guard(updateTask(task.id, { dueTime: v || null })),
+    { debounceMs: 250 },
   );
   const reminder = useDraft(
     task.reminder ?? '',
-    (v) => void updateTask(task.id, { reminder: v || null }),
-    250,
+    (v) => guard(updateTask(task.id, { reminder: v || null })),
+    { debounceMs: 250 },
   );
 
   const listId = lists.some((l) => l.id === task.listId) ? task.listId : INBOX_LIST_ID;
@@ -415,19 +431,19 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
           className={styles.hit}
           checked={task.done}
           aria-label={task.done ? `Mark not done: ${task.title}` : `Mark done: ${task.title}`}
-          onCheckedChange={(v) => void setDone(task.id, v)}
+          onCheckedChange={(v) => actions.toggle(task.id, v)}
         />
         <textarea
           className={cx(styles.titleInput, task.done && styles.struck)}
           aria-label="Title"
           rows={2}
           value={title.value}
+          onFocus={title.onFocus}
           onChange={(e) => title.onChange(e.target.value)}
-          onBlur={title.flush}
+          onBlur={title.onBlur}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              title.flush();
               e.currentTarget.blur();
             }
           }}
@@ -440,7 +456,7 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
             id={`${uid}-list`}
             className={styles.control}
             value={listId}
-            onChange={(e) => void updateTask(task.id, { listId: e.target.value })}
+            onChange={(e) => void guard(updateTask(task.id, { listId: e.target.value }))}
           >
             {lists.map((l) => (
               <option key={l.id} value={l.id}>
@@ -456,8 +472,9 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
               type="date"
               className={styles.control}
               value={due.value}
+              onFocus={due.onFocus}
               onChange={(e) => due.onChange(e.target.value)}
-              onBlur={due.flush}
+              onBlur={due.onBlur}
             />
             <input
               type="time"
@@ -465,8 +482,9 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
               className={styles.control}
               value={time.value}
               disabled={!due.value}
+              onFocus={time.onFocus}
               onChange={(e) => time.onChange(e.target.value)}
-              onBlur={time.flush}
+              onBlur={time.onBlur}
             />
           </div>
           {(due.value || time.value) && (
@@ -476,16 +494,16 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
               onClick={() => {
                 if (time.value && due.value) time.onChange('');
                 else due.onChange('');
-                due.flush();
-                time.flush();
+                void due.flush();
+                void time.flush();
               }}
             >
               {time.value && due.value ? 'Clear time' : 'Clear date'}
             </button>
           )}
         </Row>
-        <Row label="Repeat" htmlFor={undefined}>
-          <RepeatField task={task} today={today} />
+        <Row label="Repeat" htmlFor={`${uid}-repeat`}>
+          <RepeatField task={task} today={today} id={`${uid}-repeat`} />
         </Row>
         <Row label="Reminder" htmlFor={`${uid}-rem`}>
           <input
@@ -493,8 +511,9 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
             type="datetime-local"
             className={styles.control}
             value={reminder.value}
+            onFocus={reminder.onFocus}
             onChange={(e) => reminder.onChange(e.target.value)}
-            onBlur={reminder.flush}
+            onBlur={reminder.onBlur}
           />
           {reminder.value && (
             <button
@@ -502,7 +521,7 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
               className={styles.linkBtn}
               onClick={() => {
                 reminder.onChange('');
-                reminder.flush();
+                void reminder.flush();
               }}
             >
               Clear reminder
@@ -536,9 +555,7 @@ export function TaskForm({ task, onClose }: { task: Task; onClose: () => void })
           variant="dangerText"
           size="lg"
           onClick={async () => {
-            await deleteTask(task.id);
-            onClose();
-            showToast('Task deleted', { action: { label: 'Undo', onClick: () => void undo() } });
+            if (await actions.removeNow(task.id)) onClose();
           }}
         >
           Delete task

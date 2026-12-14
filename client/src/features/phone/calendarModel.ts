@@ -1,5 +1,6 @@
 import {
   addDays,
+  groupByDate,
   monthGrid,
   monthTitle,
   parseISODate,
@@ -27,19 +28,6 @@ export interface DayCell {
 
 export const DONE_DOT = 'var(--done-dot)';
 export const NO_TAG_DOT = 'var(--check)';
-
-/** Groups views by due date. Input order (already sorted by date and time) is kept within a day. */
-export function groupByDate(views: TaskView[]): Map<ISODate, TaskView[]> {
-  const out = new Map<ISODate, TaskView[]>();
-  for (const v of views) {
-    const d = v.task.dueDate;
-    if (!d) continue;
-    const arr = out.get(d);
-    if (arr) arr.push(v);
-    else out.set(d, [v]);
-  }
-  return out;
-}
 
 export function dotColor(v: TaskView): string {
   if (v.task.done) return DONE_DOT;
@@ -111,9 +99,4 @@ export function agendaDays(views: TaskView[], today: ISODate, days = 30): Agenda
     if (day?.length) out.push({ date, title: phoneDayTitle(date, today), views: day });
   }
   return out;
-}
-
-/** The month a selected day belongs to, as the URL's "YYYY-MM". */
-export function monthKey(date: ISODate): string {
-  return date.slice(0, 7);
 }

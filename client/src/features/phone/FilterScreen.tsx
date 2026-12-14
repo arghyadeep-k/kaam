@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
   addDays,
@@ -7,12 +6,20 @@ import {
   type TaskFilter,
   type TaskView,
 } from '@kaam/shared';
-import { Button, CheckboxMark, Icon, Segmented, Switch, TagChip, cx } from '../../components';
-import { saveSmartList, useLists, useNavCounts, useTaskViews, useToday } from '../../data';
-import { PromptDialog } from './Dialogs';
+import {
+  Button,
+  CheckboxMark,
+  Icon,
+  Segmented,
+  Switch,
+  TagChip,
+  cx,
+  prompt,
+  showToast,
+} from '../../components';
+import { useUrlFilter } from '../../app/useUrlFilter';
+import { saveSmartList, useLists, useNavCounts, useTags, useTaskViews, useToday } from '../../data';
 import { PhoneFrame } from './PhoneFrame';
-import { showToast } from './Toasts';
-import { useUrlFilter } from './useUrlFilter';
 import styles from './FilterScreen.module.css';
 
 const DUE: { value: DueFilter; label: string }[] = [
@@ -47,18 +54,34 @@ export function FilterScreen() {
   const today = useToday();
   const navigate = useNavigate();
   const location = useLocation();
-  const { filter, filterSearch, setFilter, reset, tags } = useUrlFilter();
+  const { filter, filterSearch, update: setFilter, reset } = useUrlFilter();
+  const tags = useTags();
   const lists = useLists();
   const counts = useNavCounts(today);
-  const [saving, setSaving] = useState(false);
 
-  // Tasks done today stay in the count unless "Show completed" widens it, the same rule as Today.
+  // The count is the number of rows "Show N tasks" will list. That includes tasks completed today,
+  // which stay visible until tomorrow unless "Show completed" widens it, the same rule as Today and
+  // Lists. This intentionally differs from the artboard's script, which counts open tasks only.
   const base = { ...filter, view: 'all' as const, search: '' };
   const views = useTaskViews(base, today);
   const n = views.length;
 
   const from = (location.state as { from?: string } | null)?.from;
   const back = from === '/calendar' || from === '/lists' ? from : '/today';
+  const save = () =>
+    prompt({
+      title: 'Save as list',
+      label: 'Name',
+      placeholder: 'e.g. Homelab this week',
+      confirmLabel: 'Save',
+      submit: async (name) => {
+        await saveSmartList(name, base);
+        showToast({
+          message: `Saved “${name}” to Lists`,
+          action: { label: 'View', onClick: () => void navigate('/lists') },
+        });
+      },
+    });
   const flip = (arr: string[], id: string) =>
     arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id];
 
@@ -162,7 +185,7 @@ export function FilterScreen() {
       </div>
 
       <div className={styles.bar}>
-        <Button variant="outline" size="xl" onClick={() => setSaving(true)}>
+        <Button variant="outline" size="xl" onClick={() => void save()}>
           Save as list
         </Button>
         <Button
@@ -179,22 +202,6 @@ export function FilterScreen() {
           {showLabel(n)}
         </Button>
       </div>
-
-      {saving && (
-        <PromptDialog
-          title="Save as list"
-          label="Name"
-          placeholder="e.g. Homelab this week"
-          confirmLabel="Save"
-          onClose={() => setSaving(false)}
-          onSubmit={async (name) => {
-            await saveSmartList(name, base);
-            showToast(`Saved “${name}” to Lists`, {
-              action: { label: 'View', onClick: () => void navigate('/lists') },
-            });
-          }}
-        />
-      )}
     </PhoneFrame>
   );
 }

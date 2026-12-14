@@ -136,7 +136,7 @@
   color: var(--ink);
 }
 .numOut {
-  color: var(--check);
+  color: var(--muted);
   font-weight: 400;
 }
 .numToday {
@@ -202,6 +202,10 @@
 }
 .more {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  /* 24px: the smallest touch/pointer target WCAG 2.2 allows. */
+  min-height: 24px;
   padding: 0 6px;
   border: 0;
   background: transparent;
@@ -321,7 +325,7 @@
   gap: 6px;
   padding-left: 22px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--text2);
 }
 .cardMove {
   margin-left: auto;

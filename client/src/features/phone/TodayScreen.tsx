@@ -1,32 +1,30 @@
+import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { addDays, bucketize, headerDate } from '@kaam/shared';
 import { SyncStatus } from '../../app/SyncStatus';
 import { EmptyState, Icon, TagChip, cx } from '../../components';
-import { useTaskViews, useToday } from '../../data';
+import { useTags, useTaskViews, useToday } from '../../data';
+import { useUrlFilter } from '../../app/useUrlFilter';
 import { PhoneFrame } from './PhoneFrame';
 import { TaskGroups } from './TaskGroups';
-import { useUrlFilter } from './useUrlFilter';
 import styles from './phone.module.css';
 
 /** Today: overdue plus the next 7 days (today, tomorrow, then "this week"), narrowed by the tag filter in the URL. */
 export function TodayScreen() {
   const today = useToday();
-  const { filter, active, filterSearch, setFilter, tags } = useUrlFilter();
+  const { filter, active, filterSearch, update, toggleTag } = useUrlFilter();
+  const tags = useTags();
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const { pathname } = useLocation();
 
   const views = useTaskViews({ ...filter, view: 'all', search: '' }, today);
-  const windowEnd = addDays(today, 6);
-  const buckets = bucketize(
-    views.filter((v) => v.task.dueDate !== null && v.task.dueDate <= windowEnd),
-    today,
-  );
-
-  const toggleTag = (id: string) =>
-    setFilter({
-      tagIds: filter.tagIds.includes(id)
-        ? filter.tagIds.filter((x) => x !== id)
-        : [...filter.tagIds, id],
-    });
+  const buckets = useMemo(() => {
+    const windowEnd = addDays(today, 6);
+    return bucketize(
+      views.filter((v) => v.task.dueDate !== null && v.task.dueDate <= windowEnd),
+      today,
+    );
+  }, [views, today]);
 
   return (
     <PhoneFrame fab={{ label: 'Add task' }}>
@@ -52,7 +50,7 @@ export function TodayScreen() {
         <TagChip
           size="md"
           pressed={filter.tagIds.length === 0}
-          onClick={() => setFilter({ tagIds: [] })}
+          onClick={() => update({ tagIds: [] })}
         >
           All
         </TagChip>
@@ -69,8 +67,8 @@ export function TodayScreen() {
         ))}
       </div>
 
-      <div className={styles.main}>
-        <TaskGroups buckets={buckets} today={today} />
+      <div ref={setScroller} className={styles.main}>
+        <TaskGroups buckets={buckets} today={today} scroller={scroller} />
         {buckets.length === 0 &&
           (active ? (
             <EmptyState

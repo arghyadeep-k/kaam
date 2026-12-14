@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { createTask, setDone, updateTask } from '../../data';
+import { createTag, createTask, setDone, updateTask } from '../../data';
 import { CalendarPage } from './CalendarPage';
 import { renderDesktop } from './testUtils';
 
@@ -66,7 +66,7 @@ describe('CalendarPage month grid', () => {
     await act(async () => {
       id = await createTask({ title: 'Move me' });
     });
-    await user.click(screen.getByRole('button', { name: 'Move to…' }));
+    await user.click(screen.getByRole('button', { name: 'Move to… Move me' }));
     const dialog = screen.getByRole('dialog', { name: 'Move to…' });
     const input = within(dialog).getByLabelText('Date');
     await user.type(input, '2026-12-20');
@@ -88,5 +88,81 @@ describe('CalendarPage month grid', () => {
     await user.click(screen.getByRole('button', { name: 'Week' }));
     expect(router.state.location.search).toContain('week=');
     expect(document.querySelectorAll('[data-date]')).toHaveLength(7);
+  });
+
+  it('a done task\'s pill link says ", done", an open one does not', async () => {
+    await setup('/calendar?month=2026-12');
+    await act(async () => {
+      const a = await createTask({ title: 'Open one', dueDate: '2026-12-03' });
+      const b = await createTask({ title: 'Closed one', dueDate: '2026-12-03' });
+      await setDone(b, true);
+      void a;
+    });
+    const cell = document.querySelector('[data-date="2026-12-03"]') as HTMLElement;
+    expect(within(cell).getByRole('link', { name: 'Closed one, done' })).toBeInTheDocument();
+    expect(within(cell).getByRole('link', { name: 'Open one' })).toBeInTheDocument();
+  });
+
+  it('every Move to… button names its task, in the grid and in the Unscheduled panel', async () => {
+    await setup('/calendar?month=2026-12');
+    await act(async () => {
+      await createTask({ title: 'Dated one', dueDate: '2026-12-03' });
+      await createTask({ title: 'Loose one' });
+      await createTask({ title: 'Loose two' });
+    });
+    const panel = screen.getByRole('complementary', { name: 'Unscheduled tasks' });
+    expect(within(panel).getByRole('button', { name: 'Move to… Loose one' })).toHaveTextContent(
+      'Move to…',
+    );
+    expect(within(panel).getByRole('button', { name: 'Move to… Loose two' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move to… Dated one' })).toBeInTheDocument();
+  });
+
+  it('tags show in their set order: the first tag colours the pill dot', async () => {
+    await setup('/calendar?month=2026-12');
+    await act(async () => {
+      await createTag('zebra', '#111111');
+      await createTag('apple', '#222222');
+      await createTask({ title: 'Striped', dueDate: '2026-12-03', tagNames: ['apple', 'zebra'] });
+    });
+    const dot = document.querySelector(
+      '[data-date="2026-12-03"] [data-pill] span[aria-hidden]',
+    ) as HTMLElement;
+    // zebra was created first, so it sorts first even though "apple" is first alphabetically
+    expect(dot.style.background).toBe('rgb(17, 17, 17)');
+  });
+
+  it('after a Move, focus lands on the pill on its new day', async () => {
+    const user = userEvent.setup();
+    await setup('/calendar?month=2026-12');
+    await act(async () => {
+      await createTask({ title: 'Focus me' });
+    });
+    await user.click(screen.getByRole('button', { name: 'Move to… Focus me' }));
+    const dialog = screen.getByRole('dialog', { name: 'Move to…' });
+    await user.type(within(dialog).getByLabelText('Date'), '2026-12-21');
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+    const pill = await within(
+      document.querySelector('[data-date="2026-12-21"]') as HTMLElement,
+    ).findByRole('link', { name: 'Focus me' });
+    await waitFor(() => expect(pill).toHaveFocus());
+  });
+
+  it('after a Move to a day that is not shown, focus goes to the next unscheduled card', async () => {
+    const user = userEvent.setup();
+    await setup('/calendar?month=2026-12');
+    await act(async () => {
+      await createTask({ title: 'Alpha loose' });
+      await createTask({ title: 'Beta loose' });
+    });
+    const panel = screen.getByRole('complementary', { name: 'Unscheduled tasks' });
+    const first = within(panel).getAllByRole('link')[0] as HTMLElement;
+    const second = within(panel).getAllByRole('link')[1] as HTMLElement;
+    const firstTitle = first.textContent as string;
+    await user.click(within(panel).getByRole('button', { name: `Move to… ${firstTitle}` }));
+    const dialog = screen.getByRole('dialog', { name: 'Move to…' });
+    await user.type(within(dialog).getByLabelText('Date'), '2031-05-05');
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(second).toHaveFocus());
   });
 });

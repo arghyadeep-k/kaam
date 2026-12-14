@@ -49,7 +49,7 @@
   font-weight: 500;
 }
 .out {
-  color: var(--check);
+  color: var(--muted);
   font-weight: 400;
 }
 .today {

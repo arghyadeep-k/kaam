@@ -121,14 +121,32 @@ export function useShortcut(name: ShortcutName, fn: (e: KeyboardEvent) => void):
   useEffect(() => reg?.register(name, (e) => ref.current(e)), [reg, name]);
 }
 
-export const SHORTCUT_HELP: { keys: string; what: string }[] = [
-  { keys: '/', what: 'Search' },
-  { keys: 'n', what: 'New task' },
-  { keys: 'j / k, ↓ / ↑', what: 'Next / previous task' },
-  { keys: 'x, Space', what: 'Mark the selected task done' },
-  { keys: 'e', what: 'Edit the title' },
-  { keys: 'Delete', what: 'Delete the selected task' },
-  { keys: 'Esc', what: 'Close the details panel' },
-  { keys: '⌘Z / Ctrl+Z', what: 'Undo' },
-  { keys: '?', what: 'Show this list' },
+export interface ShortcutHelpGroup {
+  /** Heading above the group; null for the general keys. */
+  heading: string | null;
+  keys: { keys: string; what: string }[];
+}
+
+export const SHORTCUT_HELP: ShortcutHelpGroup[] = [
+  {
+    heading: null,
+    keys: [
+      { keys: '/', what: 'Search' },
+      { keys: 'n', what: 'New task' },
+      { keys: 'j / k', what: 'Next / previous task' },
+      { keys: 'x', what: 'Mark the selected task done' },
+      { keys: 'e', what: 'Edit the title' },
+      { keys: '⌘Z / Ctrl+Z', what: 'Undo' },
+      { keys: '?', what: 'Show this list' },
+    ],
+  },
+  {
+    heading: 'When a task is focused',
+    keys: [
+      { keys: '↓ / ↑', what: 'Next / previous task' },
+      { keys: 'Space', what: 'Mark done' },
+      { keys: 'Delete', what: 'Delete the task' },
+      { keys: 'Esc', what: 'Close the details panel' },
+    ],
+  },
 ];

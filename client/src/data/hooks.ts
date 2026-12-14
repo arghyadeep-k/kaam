@@ -3,6 +3,7 @@ import {
   buildViews,
   matchesFilter,
   navCounts,
+  sortTags,
   sortViews,
   todayISO,
   virtualInbox,
@@ -65,9 +66,7 @@ const sortedLists = memoByArray((lists: List[]): List[] => {
     .sort((a, b) => a.sort - b.sort || (a.id < b.id ? -1 : 1));
   return [inbox, ...rest];
 });
-const sortedTags = memoByArray((tags: Tag[]): Tag[] =>
-  [...tags].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1)),
-);
+const sortedTags = memoByArray((tags: Tag[]): Tag[] => sortTags(tags));
 const sortedSmart = memoByArray((s: SmartList[]): SmartList[] =>
   [...s].sort((a, b) => a.sort - b.sort || (a.id < b.id ? -1 : 1)),
 );

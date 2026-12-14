@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { TabBar, cx } from '../components';
+import { ConfirmHost } from '../components/confirm';
+import { ToastRegion } from '../components/Toast';
 import styles from './PhoneShell.module.css';
 
 export interface PhoneShellProps {
@@ -21,6 +23,8 @@ export function PhoneShell({ children, fab, scroll = true, tabBar = true }: Phon
       <main className={cx(styles.content, scroll ? styles.scroll : styles.fixed)}>{children}</main>
       {fab && <div className={styles.fab}>{fab}</div>}
       {tabBar && <TabBar />}
+      <ToastRegion placement="phone" lift={tabBar} />
+      <ConfirmHost />
     </div>
   );
 }

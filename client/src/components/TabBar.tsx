@@ -1,13 +1,13 @@
 import type { HTMLAttributes } from 'react';
 import { NavLink, useLocation } from 'react-router';
-import { pickFilterSearch } from '../features/phone/filterParams';
+import { pickFilterSearch } from '../data/urlFilter';
 import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
 import styles from './TabBar.module.css';
 
 const TABS: { to: string; label: string; icon: IconName; keepFilter?: boolean }[] = [
   { to: '/today', label: 'Today', icon: 'today', keepFilter: true },
-  { to: '/lists', label: 'Lists', icon: 'list' },
+  { to: '/lists', label: 'Lists', icon: 'list', keepFilter: true },
   { to: '/calendar', label: 'Calendar', icon: 'calendar', keepFilter: true },
   { to: '/tags', label: 'Tags', icon: 'tag' },
 ];

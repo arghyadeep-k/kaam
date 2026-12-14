@@ -49,6 +49,28 @@ export const DEFAULT_FILTER: TaskFilter = {
   search: '',
 };
 
+/**
+ * Tags in display order: by `sort`, then name, then id. Tags without a usable `sort` (rows written
+ * before tags had an order) come after the others, by name. Returns a new array.
+ */
+export function sortTags<T extends Pick<Tag, 'id' | 'name'> & { sort?: number }>(tags: T[]): T[] {
+  const key = (t: T) => (typeof t.sort === 'number' && Number.isFinite(t.sort) ? t.sort : Infinity);
+  return [...tags].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    if (ka !== kb) return ka < kb ? -1 : 1;
+    return a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
+
+/** The sort value for a new tag: one after the largest in use. */
+export function nextTagSort(tags: { sort?: number }[]): number {
+  let max = -1;
+  for (const t of tags)
+    if (typeof t.sort === 'number' && Number.isFinite(t.sort)) max = Math.max(max, t.sort);
+  return max + 1;
+}
+
 export function buildViews(ds: Dataset): TaskView[] {
   const lists = new Map<ID, List>();
   for (const l of ds.lists) if (!l.deleted) lists.set(l.id, l);
@@ -75,9 +97,7 @@ export function buildViews(ds: Dataset): TaskView[] {
   const out: TaskView[] = [];
   for (const task of ds.tasks) {
     if (task.deleted) continue;
-    const tg = [...(tagsByTask.get(task.id) ?? [])].sort((a, b) =>
-      a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1,
-    );
+    const tg = sortTags(tagsByTask.get(task.id) ?? []);
     const subs = [...(subsByTask.get(task.id) ?? [])].sort(
       (a, b) => a.sort - b.sort || (a.id < b.id ? -1 : 1),
     );
@@ -187,6 +207,11 @@ export function matchesFilter(
   return matchesCriteria(v, f, today, smart, false);
 }
 
+/**
+ * Date, then time (untimed after timed), then creation order. Inside a group the rows are therefore
+ * ordered by time of day. The design's static lists show hand-picked orders; sorting by time is
+ * kept on purpose: it is the one rule that stays predictable once tasks sync from other devices.
+ */
 export function sortViews(vs: TaskView[]): TaskView[] {
   return [...vs].sort((a, b) => {
     const x = a.task;

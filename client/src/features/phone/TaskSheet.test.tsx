@@ -1,11 +1,10 @@
-import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addSubtask, createTask, updateTask } from '../../data';
 import type { DataStore } from '../../data/store';
 import { renderPhone } from './testUtils';
 import { TaskSheet, repeatChoice } from './TaskSheet';
-import { useDraft } from './useDraft';
 
 describe('TaskSheet', () => {
   it('a remote edit does not clobber a field being edited, but updates untouched fields', async () => {
@@ -77,27 +76,42 @@ async function open(seed: (store: DataStore) => Promise<{ id: string }>) {
     ({ id }) => <TaskSheet id={id} onClose={() => {}} />,
     '/today',
     seed,
+    true,
   );
   return { store: r.store, id: r.seeded.id };
 }
 
-describe('useDraft', () => {
-  it('adopts remote changes only while the field has no unsaved edit', () => {
-    const saved: string[] = [];
-    const { result, rerender } = renderHook(
-      ({ remote }) => useDraft(remote, (v) => void saved.push(v), 10_000),
-      { initialProps: { remote: 'a' } },
-    );
-    rerender({ remote: 'b' });
-    expect(result.current.value).toBe('b');
-    act(() => result.current.onChange('mine'));
-    rerender({ remote: 'c' });
-    expect(result.current.value).toBe('mine');
-    act(() => result.current.flush());
-    expect(saved).toEqual(['mine']);
-    rerender({ remote: 'mine' });
-    rerender({ remote: 'd' });
-    expect(result.current.value).toBe('d');
+describe('TaskSheet fields', () => {
+  it('every control has an accessible name, including Repeat', async () => {
+    await open(async () => ({ id: await createTask({ title: 'Named', dueDate: '2026-12-20' }) }));
+    const repeat = await screen.findByRole('combobox', { name: 'Repeat' });
+    expect(repeat).toHaveDisplayValue('Does not repeat');
+    expect(screen.getByRole('combobox', { name: 'List' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Due')).toBeInTheDocument();
+  });
+
+  it('a save that fails shows a toast instead of vanishing', async () => {
+    const user = userEvent.setup();
+    const { store } = await open(async () => ({ id: await createTask({ title: 'Plan' }) }));
+    vi.spyOn(store, 'commit').mockRejectedValueOnce(new Error('quota'));
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    await user.clear(title);
+    await user.type(title, 'Plan B');
+    await user.tab();
+    expect(await screen.findByText(/Couldn't save/)).toBeInTheDocument();
+  });
+
+  it('keeps the focused title through a remote edit even before the user typed', async () => {
+    const user = userEvent.setup();
+    const { id } = await open(async () => ({ id: await createTask({ title: 'Original' }) }));
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    await user.click(title);
+    await act(async () => {
+      await updateTask(id, { title: 'Changed elsewhere' });
+    });
+    expect(title).toHaveValue('Original');
+    await user.tab();
+    await waitFor(() => expect(title).toHaveValue('Changed elsewhere'));
   });
 });
 

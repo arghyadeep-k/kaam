@@ -57,10 +57,16 @@
   font-size: 15px;
 }
 
+/* No border: the artboards' primary buttons have none, and a 1px one made them 2px too wide. */
 .primary {
   background: var(--accent);
   color: var(--white);
-  border-color: var(--accent);
+  border: 0;
+}
+.danger {
+  background: var(--danger);
+  color: var(--on-danger);
+  border: 0;
 }
 .outline {
   background: var(--surface);

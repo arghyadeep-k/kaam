@@ -32,5 +32,85 @@ export default tseslint.config(
     },
   },
   { ...jsxA11y.flatConfigs.recommended, files: ['client/**/*.{ts,tsx}'] },
+  // Layering: components know nothing of screens; the desktop, phone and settings screens are
+  // separate (shared pieces live in components/ or app/).
+  {
+    files: ['client/src/components/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/features/**',
+                '**/app/**',
+                '../features',
+                '../app',
+                '../../features',
+                '../../app',
+              ],
+              message: 'components/ must not import from features/ or app/.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['client/src/features/desktop/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/features/phone/**', '**/phone', '../phone', '../phone/**'],
+              message: 'The desktop screens must not import from the phone screens.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['client/src/features/phone/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/features/desktop/**', '**/desktop', '../desktop', '../desktop/**'],
+              message: 'The phone screens must not import from the desktop screens.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['client/src/features/settings/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/features/desktop/**',
+                '**/features/phone/**',
+                '../desktop',
+                '../desktop/**',
+                '../phone',
+                '../phone/**',
+              ],
+              message: 'Settings must not import from the desktop or phone screens.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   prettier,
 );

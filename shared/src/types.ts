@@ -25,6 +25,8 @@ export interface List extends Base {
 export interface Tag extends Base {
   name: string;
   color: string;
+  /** Display order (ascending). Rows from before tags had an order lack it; they sort last, by name. */
+  sort: number;
 }
 export interface Task extends Base {
   title: string;

@@ -215,11 +215,12 @@ export function designDataset(): Dataset {
     sort: i,
     createdAt: localInstant(1, 1),
   }));
-  const tags = (Object.keys(TAG_COLORS) as (keyof typeof TAG_COLORS)[]).map((name) => ({
+  const tags = (Object.keys(TAG_COLORS) as (keyof typeof TAG_COLORS)[]).map((name, i) => ({
     ...base,
     id: tagId(name),
     name,
     color: TAG_COLORS[name],
+    sort: i,
   }));
   const tasks: Task[] = DESIGN_TASKS.map((t) => ({
     ...base,

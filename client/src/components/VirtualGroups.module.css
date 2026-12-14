@@ -1,0 +1,36 @@
+.box {
+  position: relative;
+  width: 100%;
+  flex: none;
+}
+.chunk {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+.header {
+  box-sizing: border-box;
+}
+/* Each row draws its slice of the group's card, so any run of rows looks like part of one card. */
+.piece {
+  background: var(--surface);
+  border-style: solid;
+  border-color: var(--border);
+  border-width: 0 1px;
+  overflow: hidden;
+}
+.first {
+  border-top-width: 1px;
+  border-radius: var(--r) var(--r) 0 0;
+}
+.last {
+  border-bottom-width: 1px;
+  border-radius: 0 0 var(--r) var(--r);
+}
+.first.last {
+  border-radius: var(--r);
+}
+/* The divider is the top edge of every row but the first; it is part of the row's measured height. */
+.divided {
+  border-top: 1px solid var(--divider);
+}

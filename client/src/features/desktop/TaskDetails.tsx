@@ -11,7 +11,7 @@ import {
   type Subtask,
   type TaskView,
 } from '@kaam/shared';
-import { Button, Checkbox, Icon, IconButton, cx } from '../../components';
+import { Button, Checkbox, Icon, IconButton, Modal, cx, renderMarkdown } from '../../components';
 import {
   addSubtask,
   addTag,
@@ -23,8 +23,8 @@ import {
   useLists,
   useTags,
 } from '../../data';
-import { useDraft, useTaskActions } from './hooks';
-import { renderMarkdown } from './markdown';
+import { useDraft } from '../../app/useDraft';
+import { useTaskActions } from '../../app/useTaskActions';
 import { useShortcut } from './shortcuts';
 import styles from './TaskDetails.module.css';
 
@@ -96,16 +96,14 @@ export function TaskDetails({ view, today, onClose }: TaskDetailsProps) {
           aria-label={task.done ? 'Mark not done' : 'Mark done'}
           onCheckedChange={(v) => actions.toggle(task.id, v)}
         />
-        <h2 className={styles.title}>
-          <TitleField
-            key={task.id}
-            id={task.id}
-            title={task.title}
-            done={task.done}
-            editing={editingTitle}
-            setEditing={setEditingTitle}
-          />
-        </h2>
+        <TitleField
+          key={task.id}
+          id={task.id}
+          title={task.title}
+          done={task.done}
+          editing={editingTitle}
+          setEditing={setEditingTitle}
+        />
       </div>
 
       <dl className={styles.dl}>
@@ -166,43 +164,48 @@ function TitleField({
     setEditing(false);
     if (next && next !== title) void guard(updateTask(id, { title: next }));
   };
+  const edit = () => {
+    setText(title);
+    setEditing(true);
+  };
 
   if (editing) {
     return (
-      <input
-        ref={ref}
-        className={styles.titleInput}
-        aria-label="Task title"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            save();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            cancelled.current = true;
-            setText(title);
-            setEditing(false);
-          }
-        }}
-      />
+      <h2 className={styles.title}>
+        <input
+          ref={ref}
+          className={styles.titleInput}
+          aria-label="Task title"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              save();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              cancelled.current = true;
+              setText(title);
+              setEditing(false);
+            }
+          }}
+        />
+      </h2>
     );
   }
   return (
-    <button
-      type="button"
-      className={cx(styles.titleBtn, done && styles.titleDone)}
-      onClick={() => {
-        setText(title);
-        setEditing(true);
-      }}
-      aria-label={`Edit title: ${title}`}
-    >
-      {title}
-    </button>
+    <div className={styles.titleBox}>
+      {/* The heading is just the title. Mouse users click it; keyboard users use the button after it. */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <h2 className={cx(styles.title, styles.titleText, done && styles.titleDone)} onClick={edit}>
+        {title}
+      </h2>
+      <button type="button" className={styles.editTitle} onClick={edit}>
+        Edit title
+      </button>
+    </div>
   );
 }
 
@@ -246,101 +249,196 @@ function ListRow({ view }: { view: TaskView }) {
   );
 }
 
+/** One line of text that opens its editor: the value reads like plain text, and is a button. */
+function ValueButton({
+  label,
+  text,
+  onClick,
+}: {
+  label: string;
+  text: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.valueBtn}
+      aria-label={`${label}: ${text}`}
+      onClick={onClick}
+    >
+      {text}
+    </button>
+  );
+}
+
+function EditorActions({ children }: { children: ReactNode }) {
+  return <div className={styles.editorActions}>{children}</div>;
+}
+
 function DueRow({ view, today }: { view: TaskView; today: ISODate }) {
   const { task } = view;
-  const { guard } = useTaskActions();
-  const dateId = useId();
-  const date = useDraft(
-    task.dueDate ?? '',
-    (v) => guard(updateTask(task.id, { dueDate: v || null })),
-    {
-      commitOnChange: true,
-    },
-  );
-  const time = useDraft(
-    task.dueTime ?? '',
-    (v) => guard(updateTask(task.id, { dueTime: v || null })),
-    { commitOnChange: true },
-  );
+  const [open, setOpen] = useState(false);
   return (
-    <Row label="Due" htmlFor={dateId}>
-      <span>{dueLong(task.dueDate, task.dueTime, today)}</span>
-      <span className={styles.inputs}>
+    <Row label="Due">
+      <ValueButton
+        label="Due"
+        text={dueLong(task.dueDate, task.dueTime, today)}
+        onClick={() => setOpen(true)}
+      />
+      {open && <DueEditor task={task} onClose={() => setOpen(false)} />}
+    </Row>
+  );
+}
+
+function DueEditor({ task, onClose }: { task: TaskView['task']; onClose: () => void }) {
+  const { guard } = useTaskActions();
+  const [date, setDate] = useState(task.dueDate ?? '');
+  const [time, setTime] = useState(task.dueTime ?? '');
+  const dateId = useId();
+  const timeId = useId();
+  const save = () => {
+    void guard(
+      updateTask(
+        task.id,
+        date ? { dueDate: date, dueTime: time || null } : { dueDate: null, dueTime: null },
+      ),
+    );
+    onClose();
+  };
+  return (
+    <Modal title="Due date" onClose={onClose}>
+      <form
+        className={styles.editor}
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <label className={styles.editorLabel} htmlFor={dateId}>
+          Date
+        </label>
         <input
           id={dateId}
           type="date"
-          className={styles.field}
-          value={date.value}
-          onFocus={date.onFocus}
-          onBlur={date.onBlur}
-          onChange={(e) => date.onChange(e.target.value)}
+          data-autofocus
+          className={styles.editorField}
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
         />
+        <label className={styles.editorLabel} htmlFor={timeId}>
+          Time
+        </label>
         <input
+          id={timeId}
           type="time"
-          aria-label="Due time"
-          className={styles.field}
-          value={time.value}
-          disabled={!task.dueDate && !time.value}
-          onFocus={time.onFocus}
-          onBlur={time.onBlur}
-          onChange={(e) => time.onChange(e.target.value)}
+          className={styles.editorField}
+          value={time}
+          disabled={!date}
+          onChange={(e) => setTime(e.target.value)}
         />
-        {(task.dueDate || task.dueTime) && (
-          <button
-            type="button"
-            className={styles.textBtn}
-            onClick={() => void guard(updateTask(task.id, { dueDate: null, dueTime: null }))}
-          >
-            Clear
-          </button>
-        )}
-      </span>
-    </Row>
+        <EditorActions>
+          {(task.dueDate || task.dueTime) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void guard(updateTask(task.id, { dueDate: null, dueTime: null }));
+                onClose();
+              }}
+            >
+              Clear due date
+            </Button>
+          )}
+          <Button variant="outlineSoft" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="sm" type="submit">
+            Save
+          </Button>
+        </EditorActions>
+      </form>
+    </Modal>
   );
 }
 
 function RepeatRow({ view, today }: { view: TaskView; today: ISODate }) {
   const { task } = view;
+  const [open, setOpen] = useState(false);
+  return (
+    <Row label="Repeat">
+      <ValueButton
+        label="Repeat"
+        text={describeRepeat(task.repeat)}
+        onClick={() => setOpen(true)}
+      />
+      {open && <RepeatEditor task={task} today={today} onClose={() => setOpen(false)} />}
+    </Row>
+  );
+}
+
+function RepeatEditor({
+  task,
+  today,
+  onClose,
+}: {
+  task: TaskView['task'];
+  today: ISODate;
+  onClose: () => void;
+}) {
   const { guard } = useTaskActions();
   const id = useId();
-  const [customOpen, setCustomOpen] = useState(false);
-  const choice: RepeatChoice = customOpen ? 'custom' : repeatChoice(task.repeat);
   const dueDay = Number((task.dueDate ?? today).slice(8, 10));
+  const [rule, setRule] = useState<RepeatRule | null>(task.repeat);
+  const choice = repeatChoice(rule);
   const monthlyLabel = describeRepeat({
     kind: 'monthlyOn',
-    day: task.repeat?.kind === 'monthlyOn' ? task.repeat.day : dueDay,
+    day: rule?.kind === 'monthlyOn' ? rule.day : dueDay,
   });
-
-  const apply = (rule: RepeatRule | null) => {
+  const custom = rule && rule.kind !== 'monthlyOn' && choice === 'custom' ? rule : null;
+  const save = () => {
     // A repeat needs a date to repeat from.
     const patch = rule && !task.dueDate ? { repeat: rule, dueDate: today } : { repeat: rule };
     void guard(updateTask(task.id, patch));
+    onClose();
   };
-
-  const rule = task.repeat;
-  const custom = rule && rule.kind !== 'monthlyOn' ? rule : null;
   return (
-    <Row label="Repeat" htmlFor={id}>
-      <select
-        id={id}
-        className={cx(styles.field, styles.select)}
-        value={choice}
-        onChange={(e) => {
-          const next = e.target.value as RepeatChoice;
-          setCustomOpen(next === 'custom');
-          apply(ruleFor(next, dueDay, task.repeat));
+    <Modal title="Repeat" onClose={onClose}>
+      <form
+        className={styles.editor}
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
         }}
       >
-        <option value="none">Does not repeat</option>
-        <option value="day">Every day</option>
-        <option value="week">Every week</option>
-        <option value="2weeks">Every 2 weeks</option>
-        <option value="month">Every month</option>
-        <option value="monthlyOn">{monthlyLabel}</option>
-        <option value="custom">{custom ? describeRepeat(custom) : 'Custom…'}</option>
-      </select>
-      {choice === 'custom' && custom && <CustomRepeat rule={custom} onChange={apply} />}
-    </Row>
+        <label className={styles.editorLabel} htmlFor={id}>
+          Repeat
+        </label>
+        <select
+          id={id}
+          data-autofocus
+          className={cx(styles.editorField, styles.select)}
+          value={choice}
+          onChange={(e) => setRule(ruleFor(e.target.value as RepeatChoice, dueDay, rule))}
+        >
+          <option value="none">Does not repeat</option>
+          <option value="day">Every day</option>
+          <option value="week">Every week</option>
+          <option value="2weeks">Every 2 weeks</option>
+          <option value="month">Every month</option>
+          <option value="monthlyOn">{monthlyLabel}</option>
+          <option value="custom">{custom ? describeRepeat(custom) : 'Custom…'}</option>
+        </select>
+        {custom && <CustomRepeat rule={custom} onChange={setRule} />}
+        <EditorActions>
+          <Button variant="outlineSoft" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="sm" type="submit">
+            Save
+          </Button>
+        </EditorActions>
+      </form>
+    </Modal>
   );
 }
 
@@ -369,14 +467,14 @@ function CustomRepeat({
         min={1}
         max={999}
         aria-label="Repeat every"
-        className={cx(styles.field, styles.num)}
+        className={cx(styles.editorField, styles.num)}
         value={n}
         onChange={(e) => commitN(e.target.value)}
         onBlur={() => setTyped(null)}
       />
       <select
         aria-label="Repeat unit"
-        className={cx(styles.field, styles.select)}
+        className={cx(styles.editorField, styles.select)}
         value={rule.kind}
         onChange={(e) =>
           onChange({ kind: e.target.value as 'days' | 'weeks' | 'months', every: rule.every })
@@ -392,37 +490,66 @@ function CustomRepeat({
 
 function ReminderRow({ view, today }: { view: TaskView; today: ISODate }) {
   const { task } = view;
+  const [open, setOpen] = useState(false);
+  return (
+    <Row label="Reminder">
+      <ValueButton
+        label="Reminder"
+        text={reminderLabel(task.reminder, today)}
+        onClick={() => setOpen(true)}
+      />
+      {open && <ReminderEditor task={task} onClose={() => setOpen(false)} />}
+    </Row>
+  );
+}
+
+function ReminderEditor({ task, onClose }: { task: TaskView['task']; onClose: () => void }) {
   const { guard } = useTaskActions();
   const id = useId();
-  const draft = useDraft(
-    task.reminder?.slice(0, 16) ?? '',
-    (v) => guard(updateTask(task.id, { reminder: v || null })),
-    { commitOnChange: true },
-  );
+  const [value, setValue] = useState(task.reminder?.slice(0, 16) ?? '');
   return (
-    <Row label="Reminder" htmlFor={id}>
-      <span>{reminderLabel(task.reminder, today)}</span>
-      <span className={styles.inputs}>
+    <Modal title="Reminder" onClose={onClose}>
+      <form
+        className={styles.editor}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void guard(updateTask(task.id, { reminder: value || null }));
+          onClose();
+        }}
+      >
+        <label className={styles.editorLabel} htmlFor={id}>
+          Remind me at
+        </label>
         <input
           id={id}
           type="datetime-local"
-          className={cx(styles.field, styles.wide)}
-          value={draft.value}
-          onFocus={draft.onFocus}
-          onBlur={draft.onBlur}
-          onChange={(e) => draft.onChange(e.target.value)}
+          data-autofocus
+          className={styles.editorField}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
         />
-        {task.reminder && (
-          <button
-            type="button"
-            className={styles.textBtn}
-            onClick={() => void guard(updateTask(task.id, { reminder: null }))}
-          >
-            Clear
-          </button>
-        )}
-      </span>
-    </Row>
+        <EditorActions>
+          {task.reminder && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void guard(updateTask(task.id, { reminder: null }));
+                onClose();
+              }}
+            >
+              Clear reminder
+            </Button>
+          )}
+          <Button variant="outlineSoft" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="sm" type="submit">
+            Save
+          </Button>
+        </EditorActions>
+      </form>
+    </Modal>
   );
 }
 
@@ -532,16 +659,9 @@ function NotesSection({ id, notes }: { id: ID; notes: string }) {
 
   return (
     <div className={styles.section}>
-      <div className={styles.notesHead}>
-        <h3 className={styles.h3} id={labelId}>
-          Notes
-        </h3>
-        {!editing && notes && (
-          <button type="button" className={styles.editLink} onClick={() => setEditing(true)}>
-            Edit notes
-          </button>
-        )}
-      </div>
+      <h3 className={styles.h3} id={labelId}>
+        Notes
+      </h3>
       {editing ? (
         <textarea
           ref={ref}
@@ -564,21 +684,31 @@ function NotesSection({ id, notes }: { id: ID; notes: string }) {
           }}
         />
       ) : notes ? (
-        // Links inside stay usable; any other click starts editing.
-        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+        // Clicking the notes edits them (links inside stay links); Enter does the same from the keyboard.
+        /* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
         <div
           className={cx(styles.notes, styles.rendered)}
           data-testid="notes-rendered"
+          role="group"
+          aria-labelledby={labelId}
+          tabIndex={0}
           onClick={(e) => {
             if (!(e.target as HTMLElement).closest('a')) setEditing(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              setEditing(true);
+            }
           }}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
+        /* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
         <button
           type="button"
           className={cx(styles.notes, styles.placeholder)}
-          aria-labelledby={labelId}
+          aria-label={`Notes: ${NOTES_PLACEHOLDER}`}
           onClick={() => setEditing(true)}
         >
           {NOTES_PLACEHOLDER}

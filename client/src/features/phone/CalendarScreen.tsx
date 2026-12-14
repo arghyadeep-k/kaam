@@ -4,19 +4,21 @@ import {
   addDays,
   addMonthKey,
   dayCountLabel,
+  groupByDate,
   isValidISODate,
+  monthKey,
   monthTitle,
+  parseMonthParam,
   parseISODate,
   phoneDayTitle,
   type ISODate,
 } from '@kaam/shared';
 import { Icon, IconButton, Segmented, cx } from '../../components';
 import { useTaskViews, useToday } from '../../data';
+import { useUrlFilter } from '../../app/useUrlFilter';
 import {
   agendaDays,
-  groupByDate,
   monthCells,
-  monthKey,
   weekCells,
   type CalendarRange,
   type DayCell,
@@ -24,11 +26,9 @@ import {
 import { PhoneFrame } from './PhoneFrame';
 import { TaskRow } from './TaskRow';
 import { monthSwipe } from './swipe';
-import { useUrlFilter } from './useUrlFilter';
 import phone from './phone.module.css';
 import styles from './CalendarScreen.module.css';
 
-const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const RANGES = [
   { value: 'month', label: 'Month' },
@@ -71,16 +71,14 @@ export function CalendarScreen() {
   const rangeParam = params.get('range');
   const range: CalendarRange =
     rangeParam === 'week' || rangeParam === 'agenda' ? rangeParam : 'month';
-  const monthMatch = monthParam ? MONTH_RE.exec(monthParam) : null;
+  const monthMatch = parseMonthParam(monthParam);
   const selected: ISODate =
     dayParam && isValidISODate(dayParam)
       ? dayParam
       : monthMatch && monthKey(today) !== monthParam
         ? `${monthParam}-01`
         : today;
-  const month = monthMatch
-    ? { y: Number(monthMatch[1]), m: Number(monthMatch[2]) }
-    : parseISODate(selected);
+  const month = monthMatch ?? parseISODate(selected);
 
   const go = (next: { day?: ISODate; month?: string; range?: CalendarRange }) => {
     const p = new URLSearchParams(params);

@@ -11,6 +11,8 @@ import {
   matchesFilter,
   matchesView,
   navCounts,
+  nextTagSort,
+  sortTags,
   sortViews,
   summaryText,
   viewTitle,
@@ -44,10 +46,45 @@ describe('fixtures', () => {
   });
 });
 
+describe('sortTags', () => {
+  const t = (id: string, name: string, sort?: number) => ({
+    id,
+    name,
+    ...(sort === undefined ? {} : { sort }),
+  });
+  it('orders by sort, then name, then id', () => {
+    const out = sortTags([t('1', 'b', 2), t('2', 'a', 2), t('3', 'z', 0), t('4', 'a', 2)]);
+    expect(out.map((x) => x.id)).toEqual(['3', '2', '4', '1']);
+  });
+  it('puts tags without a sort after the others, by name', () => {
+    const out = sortTags([t('1', 'zeta'), t('2', 'alpha'), t('3', 'mid', 5), t('4', 'low', 0)]);
+    expect(out.map((x) => x.name)).toEqual(['low', 'mid', 'alpha', 'zeta']);
+  });
+  it('does not mutate its input', () => {
+    const input = [t('1', 'b', 1), t('2', 'a', 0)];
+    sortTags(input);
+    expect(input.map((x) => x.id)).toEqual(['1', '2']);
+  });
+  it('nextTagSort is one past the largest', () => {
+    expect(nextTagSort([])).toBe(0);
+    expect(nextTagSort([t('1', 'a', 0), t('2', 'b', 4)])).toBe(5);
+    expect(nextTagSort([t('1', 'a')])).toBe(0);
+  });
+  it("buildViews returns each task's tags in that order, whatever their names", () => {
+    const d: Dataset = JSON.parse(JSON.stringify(ds)) as Dataset;
+    // Reverse the design order: urgent now comes before homelab.
+    for (const g of d.tags) g.sort = 10 - g.sort;
+    const v = buildViews(d).find((x) => x.task.id === taskId(1));
+    expect(v?.tags.map((x) => x.name)).toEqual(['urgent', 'homelab']);
+  });
+});
+
 describe('buildViews', () => {
-  it('sorts tags by name and subtasks by sort', () => {
+  it('sorts tags by their order and subtasks by sort', () => {
     const v = views.find((x) => x.task.id === taskId(1));
+    // design order: work, home, homelab, errands, urgent, bills
     expect(v?.tags.map((t) => t.name)).toEqual(['homelab', 'urgent']);
+
     expect(v?.subtasks.map((s) => s.sort)).toEqual([0, 1, 2]);
     expect(v?.list?.name).toBe('Homelab');
   });

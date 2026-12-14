@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   addDays,
   normalizeTagName,
@@ -8,9 +8,8 @@ import {
   type ID,
   type ISODate,
 } from '@kaam/shared';
-import { Button, TagChip, TagPill, TextInput } from '../../components';
+import { Button, Sheet, TagChip, TagPill, TextInput } from '../../components';
 import { createList, createTask, quickAdd, SaveError, useTags, useToday } from '../../data';
-import { Sheet } from './Sheet';
 import styles from './AddSheet.module.css';
 
 export interface AddPreset {
@@ -41,50 +40,83 @@ export function AddSheet({ preset, onClose }: { preset: AddPreset; onClose: () =
   const [date, setDate] = useState<ISODate | null>(preset.date ?? null);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  // Entries wait here while one is being saved, so a fast typist never loses or merges a line.
+  const queue = useRef<{ text: string; date: ISODate | null }[]>([]);
+  const running = useRef(false);
 
   const parsed = useMemo(() => parseQuickAdd(text, today), [text, today]);
   const tomorrow = addDays(today, 1);
   const weekend = thisWeekend(today);
   const effectiveDate = parsed.dueDate ?? date;
 
-  const submit = async () => {
-    if (!parsed.title.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      // Plain text with nothing chosen goes through quickAdd unchanged.
-      if (!date && !preset.listId) await quickAdd(text);
-      else {
-        const listId = parsed.listName ? await createList(parsed.listName) : preset.listId;
-        await createTask({
-          title: parsed.title,
-          tagNames: parsed.tagNames,
-          dueDate: parsed.dueDate ?? date,
-          dueTime: parsed.dueTime,
-          repeat: parsed.repeat,
-          ...(listId ? { listId } : {}),
-        });
-      }
-      setAdded(parsed.title.trim());
-      setText('');
-    } catch (e) {
-      setError(
-        e instanceof SaveError ? e.message : e instanceof Error ? e.message : "Couldn't add task",
-      );
-    } finally {
-      setBusy(false);
+  const save = async (job: { text: string; date: ISODate | null }) => {
+    const p = parseQuickAdd(job.text, today);
+    // Plain text with nothing chosen goes through quickAdd unchanged.
+    if (!job.date && !preset.listId) await quickAdd(job.text);
+    else {
+      const listId = p.listName ? await createList(p.listName) : preset.listId;
+      await createTask({
+        title: p.title,
+        tagNames: p.tagNames,
+        dueDate: p.dueDate ?? job.date,
+        dueTime: p.dueTime,
+        repeat: p.repeat,
+        ...(listId ? { listId } : {}),
+      });
     }
+    return p.title.trim();
+  };
+  const drain = async () => {
+    if (running.current) return;
+    running.current = true;
+    try {
+      for (let job = queue.current.shift(); job; job = queue.current.shift()) {
+        try {
+          setAdded(await save(job));
+        } catch (e) {
+          // Put the text back (unless something new is being typed) so nothing typed is lost.
+          setText((t) => (t === '' ? job.text : t));
+          setError(
+            e instanceof SaveError
+              ? e.message
+              : e instanceof Error
+                ? e.message
+                : "Couldn't add task",
+          );
+        }
+      }
+    } finally {
+      running.current = false;
+    }
+  };
+  const submit = () => {
+    const sent = text;
+    if (!parseQuickAdd(sent, today).title.trim()) return;
+    queue.current.push({ text: sent, date });
+    setError(null);
+    setAdded(null);
+    // Clear only what was sent; the field is free for the next entry straight away.
+    setText((t) => (t === sent ? '' : t));
+    void drain();
   };
 
   const quick = (label: string, d: ISODate) => (
-    <TagChip size="md" pressed={date === d} onClick={() => setDate(date === d ? null : d)}>
+    <TagChip
+      size="md"
+      pressed={date === d}
+      onClick={() => {
+        setDate(date === d ? null : d);
+        // The keyboard stays up: tapping a preset must not take focus from the text field.
+        input.current?.focus();
+      }}
+    >
       {label}
     </TagChip>
   );
 
   return (
-    <Sheet label="Add task" onClose={onClose} focusSel="[data-autofocus]" keyboardAware>
+    <Sheet title="Add task" onClose={onClose} focusSel="[data-autofocus]" keyboardAware>
       <form
         className={styles.body}
         onSubmit={(e) => {
@@ -100,6 +132,7 @@ export function AddSheet({ preset, onClose }: { preset: AddPreset; onClose: () =
         </div>
         <TextInput
           label="New task"
+          ref={input}
           data-autofocus
           value={text}
           placeholder="Call plumber fri 9am #home ^Personal"
@@ -112,21 +145,37 @@ export function AddSheet({ preset, onClose }: { preset: AddPreset; onClose: () =
             setAdded(null);
           }}
         />
-        <div className={styles.preview} aria-label="Parsed from your text">
-          {parsed.tokens.map((t) => {
-            const known =
-              t.kind === 'tag' ? tags.find((x) => x.name === normalizeTagName(t.text)) : undefined;
-            return (
-              <TagPill key={`${t.start}-${t.kind}`} color={known?.color ?? TOKEN_COLOR[t.kind]}>
-                {t.text}
-              </TagPill>
-            );
-          })}
-          {!parsed.dueDate && date && (
-            <TagPill color={TOKEN_COLOR.date}>{shortDate(date, today)}</TagPill>
+        <div className={styles.previewBox}>
+          {(parsed.tokens.length > 0 || (!parsed.dueDate && date)) && (
+            <ul className={styles.preview} aria-label="Parsed from your text">
+              {parsed.tokens.map((t) => {
+                const known =
+                  t.kind === 'tag'
+                    ? tags.find((x) => x.name === normalizeTagName(t.text))
+                    : undefined;
+                return (
+                  <li key={`${t.start}-${t.kind}`}>
+                    <TagPill color={known?.color ?? TOKEN_COLOR[t.kind]}>{t.text}</TagPill>
+                  </li>
+                );
+              })}
+              {!parsed.dueDate && date && (
+                <li>
+                  <TagPill color={TOKEN_COLOR.date}>{shortDate(date, today)}</TagPill>
+                </li>
+              )}
+            </ul>
           )}
         </div>
-        <div className={styles.quick} role="group" aria-label="Due date">
+        {/* Keeping focus in the text field: the presses must not move it to the button. */}
+        <div
+          className={styles.quick}
+          role="group"
+          aria-label="Due date"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button')) e.preventDefault();
+          }}
+        >
           {quick('Today', today)}
           {quick('Tomorrow', tomorrow)}
           {quick('This weekend', weekend)}
@@ -154,7 +203,7 @@ export function AddSheet({ preset, onClose }: { preset: AddPreset; onClose: () =
           variant="primary"
           size="xl"
           className={styles.add}
-          disabled={!parsed.title.trim() || busy}
+          disabled={!parsed.title.trim()}
         >
           Add
         </Button>

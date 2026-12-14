@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type Ref } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import {
   describeRepeat,
   dueLabel,
@@ -8,7 +8,7 @@ import {
   type ISODate,
 } from '@kaam/shared';
 import { TextInput } from '../../components';
-import { QUICK_ADD_ID } from './ids';
+import { QUICK_ADD_ID } from '../../app/ids';
 import { quickAdd, SaveError } from '../../data';
 import styles from './QuickAdd.module.css';
 
@@ -50,26 +50,43 @@ export interface QuickAddProps {
 export function QuickAdd({ today, inputRef, onAdded }: QuickAddProps) {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const tokens = useMemo(() => previewTokens(text, today), [text, today]);
   const previewId = useId();
+  // Entries wait here while one is being saved, so a fast typist never loses or merges a line.
+  const queue = useRef<string[]>([]);
+  const running = useRef(false);
 
-  const submit = async () => {
-    if (busy || !text.trim()) return;
-    setBusy(true);
+  const drain = async () => {
+    if (running.current) return;
+    running.current = true;
     try {
-      const id = await quickAdd(text);
-      if (id) {
-        setText('');
-        setError(null);
-        onAdded?.(id);
+      for (let sent = queue.current.shift(); sent !== undefined; sent = queue.current.shift()) {
+        try {
+          const id = await quickAdd(sent);
+          if (id) onAddedRef.current?.(id);
+        } catch (e) {
+          // Put the text back (unless something new is being typed) so nothing typed is lost.
+          setText((t) => (t === '' ? sent : t));
+          setError(e instanceof SaveError ? e.message : "Couldn't add the task.");
+        }
       }
-    } catch (e) {
-      // Keep the text so nothing typed is lost.
-      setError(e instanceof SaveError ? e.message : "Couldn't add the task.");
     } finally {
-      setBusy(false);
+      running.current = false;
     }
+  };
+  const onAddedRef = useRef(onAdded);
+  useEffect(() => {
+    onAddedRef.current = onAdded;
+  });
+
+  const submit = () => {
+    const sent = text;
+    if (!sent.trim()) return;
+    queue.current.push(sent);
+    setError(null);
+    // Clear only what was sent; text typed since (not possible before this render) is kept.
+    setText((t) => (t === sent ? '' : t));
+    void drain();
   };
 
   return (
@@ -89,7 +106,7 @@ export function QuickAdd({ today, inputRef, onAdded }: QuickAddProps) {
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            void submit();
+            submit();
           }
         }}
       />

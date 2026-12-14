@@ -7,7 +7,6 @@ import { addSubtask, createTask, updateTask } from '../../data';
 import { useTaskView } from './hooks';
 import { NOTES_PLACEHOLDER, TaskDetails, repeatChoice, ruleFor } from './TaskDetails';
 import { renderDesktop } from './testUtils';
-import { renderMarkdown } from './markdown';
 
 const TODAY: ISODate = '2026-12-14';
 
@@ -48,10 +47,15 @@ describe('TaskDetails', () => {
     });
     expect(id).toBeTruthy();
     expect(await screen.findByRole('heading', { level: 2, name: /Renew certs/ })).toBeVisible();
-    expect(screen.getByText('Mon, Dec 14 at 9:00 AM')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Repeat' })).toHaveDisplayValue('Does not repeat');
+    // The heading is just the title; renaming is a separate button.
+    expect(screen.getByRole('heading', { level: 2 })).toHaveAccessibleName('Renew certs');
+    expect(screen.getByRole('button', { name: 'Due: Mon, Dec 14 at 9:00 AM' })).toHaveTextContent(
+      'Mon, Dec 14 at 9:00 AM',
+    );
+    expect(screen.getByRole('button', { name: 'Repeat: Does not repeat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reminder: None' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove tag homelab' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Notes' })).toHaveTextContent(NOTES_PLACEHOLDER);
+    expect(screen.getByRole('button', { name: /^Notes/ })).toHaveTextContent(NOTES_PLACEHOLDER);
     expect(screen.getByText(/Created/)).toBeInTheDocument();
   });
 
@@ -99,7 +103,7 @@ describe('TaskDetails', () => {
   it('autosaves notes after 600ms of quiet', async () => {
     const user = userEvent.setup();
     const { store, id } = await show({ title: 'T' });
-    await user.click(await screen.findByRole('button', { name: 'Notes' }));
+    await user.click(await screen.findByRole('button', { name: /^Notes/ }));
     const area = screen.getByRole('textbox', { name: 'Notes' });
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -173,9 +177,53 @@ describe('TaskDetails', () => {
   it('a repeat with no due date sets the due date to today', async () => {
     const user = userEvent.setup();
     const { store, id } = await show({ title: 'T' });
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Repeat' }), 'week');
+    await user.click(await screen.findByRole('button', { name: /^Repeat:/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Repeat' });
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Repeat' }), 'week');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(row(store, id).repeat).toEqual({ kind: 'weeks', every: 1 }));
     expect(row(store, id).dueDate).toBe(TODAY);
+  });
+
+  it('edits the due date in a popover; Clear due date removes it', async () => {
+    const user = userEvent.setup();
+    const { store, id } = await show({ title: 'T', dueDate: TODAY, dueTime: '09:00' });
+    await user.click(await screen.findByRole('button', { name: /^Due:/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Due date' });
+    const date = within(dialog).getByLabelText('Date');
+    await user.clear(date);
+    await user.type(date, '2026-12-20');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(store, id).dueDate).toBe('2026-12-20'));
+    expect(row(store, id).dueTime).toBe('09:00');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /^Due:/ }));
+    await user.click(screen.getByRole('button', { name: 'Clear due date' }));
+    await waitFor(() => expect(row(store, id).dueDate).toBeNull());
+    expect(row(store, id).dueTime).toBeNull();
+    expect(screen.getByRole('button', { name: 'Due: No date' })).toBeInTheDocument();
+  });
+
+  it('edits the reminder in a popover; Clear reminder removes it', async () => {
+    const user = userEvent.setup();
+    const { store, id } = await show({ title: 'T' });
+    await user.click(await screen.findByRole('button', { name: 'Reminder: None' }));
+    expect(screen.queryByRole('button', { name: 'Clear reminder' })).toBeNull();
+    await user.type(screen.getByLabelText('Remind me at'), '2026-12-15T08:30');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(store, id).reminder).toBe('2026-12-15T08:30'));
+    await user.click(screen.getByRole('button', { name: /^Reminder:/ }));
+    await user.click(screen.getByRole('button', { name: 'Clear reminder' }));
+    await waitFor(() => expect(row(store, id).reminder).toBeNull());
+  });
+
+  it('does not show an Edit notes link: clicking the notes edits them', async () => {
+    const user = userEvent.setup();
+    await show({ title: 'T', notes: 'some **notes**' });
+    expect(screen.queryByRole('button', { name: 'Edit notes' })).toBeNull();
+    await user.click(await screen.findByTestId('notes-rendered'));
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveFocus();
   });
 
   it('delete asks first, then offers Undo', async () => {
@@ -199,15 +247,5 @@ describe('repeat helpers', () => {
     expect(repeatChoice({ kind: 'days', every: 60 })).toBe('custom');
     expect(ruleFor('monthlyOn', 14, null)).toEqual({ kind: 'monthlyOn', day: 14 });
     expect(ruleFor('none', 1, { kind: 'days', every: 2 })).toBeNull();
-  });
-});
-
-describe('renderMarkdown', () => {
-  it('renders markdown and strips scripts', () => {
-    const html = renderMarkdown('**bold** <script>alert(1)</script> [x](https://e.com)');
-    expect(html).toContain('<strong>bold</strong>');
-    expect(html).not.toContain('<script');
-    expect(html).toContain('target="_blank"');
-    expect(html).toContain('rel="noopener noreferrer"');
   });
 });

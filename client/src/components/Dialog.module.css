@@ -1,3 +1,28 @@
+.dialog {
+  width: min(400px, calc(100% - 32px));
+  max-height: 80dvh;
+  overflow: auto;
+  margin: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px 22px;
+  box-shadow: 0 16px 40px rgba(21, 23, 28, 0.25);
+}
+.wide {
+  width: min(520px, calc(100% - 32px));
+}
+.dialog::backdrop {
+  background: rgba(15, 17, 21, 0.45);
+}
+.title {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+}
+
 .sheet {
   position: fixed;
   inset: auto 0 var(--kb, 0px) 0;
@@ -68,6 +93,48 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet[open] {
+    animation: none;
+  }
+}
+
+/* Drawer: a right-hand panel over a scrim. */
+.drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(400px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 26px 24px 32px;
+  box-sizing: border-box;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  overflow-y: auto;
+  box-shadow: -16px 0 40px rgba(21, 23, 28, 0.25);
+}
+.drawer[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  animation: slide-in 200ms ease-out;
+}
+.drawer:focus {
+  outline: none;
+}
+.drawer::backdrop {
+  background: rgba(15, 17, 21, 0.45);
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer[open] {
     animation: none;
   }
 }

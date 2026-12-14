@@ -64,4 +64,43 @@ describe('QuickAdd', () => {
     await user.type(input, '!');
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('queues entries typed while one is saving: all are created, none merged', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onAdded = vi.fn();
+    const { store } = await renderDesktop(<QuickAdd today={TODAY} onAdded={onAdded} />);
+    const input = screen.getByRole('textbox', { name: 'Quick add a task' });
+    await user.click(input);
+    for (const t of ['kilo', 'lima', 'mike', 'november']) {
+      await user.type(input, `${t}{Enter}`);
+    }
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(4));
+    expect(
+      store
+        .getDataset()
+        .tasks.map((t) => t.title)
+        .sort(),
+    ).toEqual(['kilo', 'lima', 'mike', 'november']);
+    expect(input).toHaveValue('');
+  });
+
+  it('only clears what was sent: text typed while saving stays in the field', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { store } = await renderDesktop(<QuickAdd today={TODAY} />);
+    // make the save slow so there is time to type
+    const real = store.commit.bind(store);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.spyOn(store, 'commit').mockImplementationOnce(async (...a: Parameters<typeof real>) => {
+      await gate;
+      return real(...a);
+    });
+    const input = screen.getByRole('textbox', { name: 'Quick add a task' });
+    await user.type(input, 'first{Enter}');
+    await user.type(input, 'sec');
+    expect(input).toHaveValue('sec');
+    release();
+    await waitFor(() => expect(store.getDataset().tasks).toHaveLength(1));
+    expect(input).toHaveValue('sec');
+  });
 });

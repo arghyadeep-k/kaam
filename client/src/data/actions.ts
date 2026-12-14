@@ -4,6 +4,7 @@ import {
   localInstant,
   makeOp,
   nextOccurrenceOps,
+  nextTagSort,
   normalizeTagName,
   parseQuickAdd,
   successorId,
@@ -112,6 +113,7 @@ class Draft {
     this.add('tag', id, 'create', {
       name,
       color: color ?? TAG_PALETTE[this.tags().length % TAG_PALETTE.length],
+      sort: nextTagSort(this.tags()),
     });
     return id;
   }

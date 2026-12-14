@@ -1,8 +1,14 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   DEFAULT_FILTER,
   addDays,
+  groupByDate,
+  monthParam,
+  parseMonthParam,
+  parseWeekParam,
+  weekDays,
+  type MonthKey,
   addMonthKey,
   monthDay,
   monthGrid,
@@ -13,9 +19,11 @@ import {
   type TaskFilter,
   type TaskView,
 } from '@kaam/shared';
-import { Button, Icon, IconButton, Segmented, TagChip } from '../../components';
+import { Button, Icon, IconButton, Modal, Segmented, TagChip, showToast } from '../../components';
 import { DesktopShell } from '../../app/DesktopShell';
 import { Sidebar } from '../../app/Sidebar';
+import { useTaskActions } from '../../app/useTaskActions';
+import { useUrlFilter } from '../../app/useUrlFilter';
 import { updateTask, useTags, useTaskViews, useToday } from '../../data';
 import {
   DayCell,
@@ -25,22 +33,10 @@ import {
   WeekColumn,
   type DropHandlers,
 } from './CalendarParts';
-import {
-  groupByDate,
-  monthParam,
-  parseMonthParam,
-  parseWeekParam,
-  weekDays,
-  type MonthKey,
-} from './calendarModel';
 import { DesktopProviders } from './DesktopProviders';
 import { FeedBox } from './FeedBox';
-import { useTaskActions } from './hooks';
-import { Modal } from './Modal';
 import { QuickAdd } from './QuickAdd';
 import { useShortcut } from './shortcuts';
-import { useUi } from './ui';
-import { useUrlFilter } from './useUrlFilter';
 import styles from './Calendar.module.css';
 
 const EMPTY: TaskView[] = [];
@@ -58,7 +54,6 @@ function CalendarInner() {
   const { filter } = url;
   const tags = useTags();
   const [params, setParams] = useSearchParams();
-  const { toast } = useUi();
   const { guard } = useTaskActions();
 
   const weekParam = parseWeekParam(params.get('week'));
@@ -101,6 +96,28 @@ function CalendarInner() {
     () => ({ setOver, drop: (date, id) => reschedule(id, date) }),
     [reschedule],
   );
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * After a Move from the dialog: focus the moved task where it now is. If its day is not on screen,
+   * the next unscheduled card; failing that, the grid.
+   */
+  const focusMoved = (id: ID, date: ISODate | null, fallbackCard: ID | null) => {
+    let tries = 0;
+    const tick = () => {
+      // On its new day (the old pill is still there until the store has caught up).
+      const sel =
+        date === null ? `[data-card="${id}"]` : `[data-date="${date}"] [data-pill="${id}"]`;
+      const el = document.querySelector<HTMLElement>(sel);
+      if (el) return el.focus();
+      if (++tries < 15) return void requestAnimationFrame(tick);
+      const card = fallbackCard
+        ? document.querySelector<HTMLElement>(`[data-card="${fallbackCard}"]`)
+        : null;
+      (card ?? gridRef.current)?.focus();
+    };
+    requestAnimationFrame(tick);
+  };
   const onMove = useCallback((v: TaskView) => setMoving(v), [setMoving]);
   const onMore = useCallback((d: ISODate) => setDayOpen(d), [setDayOpen]);
 
@@ -234,7 +251,7 @@ function CalendarInner() {
       <div className={styles.scroll}>
         <div className={styles.gridBox}>
           {isWeek ? (
-            <div className={styles.week} aria-label={title}>
+            <div ref={gridRef} tabIndex={-1} className={styles.week} aria-label={title}>
               {days.map((d, i) => (
                 <WeekColumn
                   key={d}
@@ -255,7 +272,7 @@ function CalendarInner() {
                   <span key={d}>{d}</span>
                 ))}
               </div>
-              <div className={styles.grid} aria-label={title}>
+              <div ref={gridRef} tabIndex={-1} className={styles.grid} aria-label={title}>
                 {cells.map((c, i) => (
                   <DayCell
                     key={c.date}
@@ -293,8 +310,12 @@ function CalendarInner() {
           view={moving}
           onClose={() => setMoving(null)}
           onMove={(date) => {
+            const i = unscheduled.findIndex((u) => u.task.id === moving.task.id);
+            const next = unscheduled[i + 1] ?? unscheduled[i - 1];
+            const nextId = next && next.task.id !== moving.task.id ? next.task.id : null;
             reschedule(moving.task.id, date);
             setMoving(null);
+            focusMoved(moving.task.id, date, nextId);
           }}
         />
       )}
@@ -304,7 +325,7 @@ function CalendarInner() {
             today={today}
             onAdded={() => {
               setAdding(false);
-              toast({ message: 'Task added' });
+              showToast({ message: 'Task added' });
             }}
           />
         </Modal>

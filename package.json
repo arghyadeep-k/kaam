@@ -23,6 +23,7 @@
     "test:tz": "for tz in America/New_York Asia/Kolkata Pacific/Auckland UTC; do echo \"== TZ=$tz\"; TZ=$tz vitest run --project shared --project server || exit 1; done"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.66.0",
     "@testing-library/jest-dom": "^8.0.0",

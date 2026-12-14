@@ -1,20 +1,22 @@
-.region,
-.regionLow {
+.desktop,
+.phone,
+.phoneLow {
   position: fixed;
   left: 16px;
   right: 16px;
-  z-index: 40;
+  z-index: 80;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
+  justify-content: center;
   pointer-events: none;
 }
+.desktop {
+  bottom: 16px;
+}
 /* Above the tab bar and the Add button. */
-.region {
+.phone {
   bottom: calc(62px + max(22px, env(safe-area-inset-bottom)) + 20px + 56px + 12px);
 }
-.regionLow {
+.phoneLow {
   bottom: calc(max(30px, env(safe-area-inset-bottom)) + 52px + 28px);
 }
 .toast {
@@ -33,7 +35,7 @@
 }
 .error {
   background: var(--danger);
-  color: var(--white);
+  color: var(--on-danger);
 }
 .msg {
   min-width: 0;

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -38,5 +38,26 @@ describe('SettingsPage', () => {
     const json = JSON.parse(backupJson(store.getDataset(), new Date('2026-12-14T00:00:00Z')));
     expect(json.app).toBe('kaam');
     expect(json.tasks.map((t: { title: string }) => t.title)).toEqual(['keep']);
+  });
+
+  it('is one main landmark with a heading per section', async () => {
+    const store = await testStore();
+    const router = createMemoryRouter([{ path: '*', element: <SettingsPage /> }], {
+      initialEntries: ['/settings'],
+    });
+    render(
+      <DataProvider store={store}>
+        <ThemeProvider>
+          <RouterProvider router={router} />
+        </ThemeProvider>
+      </DataProvider>,
+    );
+    const main = screen.getByRole('main');
+    expect(within(main).getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    for (const name of ['Appearance', 'Server', 'Calendar feed', 'Data', 'About']) {
+      expect(within(main).getByRole('region', { name })).toBeInTheDocument();
+    }
+    document.documentElement.removeAttribute('data-theme');
+    localStorage.clear();
   });
 });

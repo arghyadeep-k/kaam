@@ -4,7 +4,8 @@ import { Icon } from './Icon';
 import styles from './Button.module.css';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'outline' | 'outlineSoft' | 'ghost' | 'linkAccent' | 'dangerText';
+  variant?:
+    'primary' | 'danger' | 'outline' | 'outlineSoft' | 'ghost' | 'linkAccent' | 'dangerText';
   /** xs 30h, sm 32h, link 32h 14px/500 (inline "+ Add subtask"), toolbar 36h, md 38h, lg 44h, xl 52h (phone footer). */
   size?: 'xs' | 'sm' | 'link' | 'toolbar' | 'md' | 'lg' | 'xl';
   /** Leading plus icon (desktop "New task"). */
