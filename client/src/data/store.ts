@@ -95,6 +95,8 @@ export class DataStore {
   onRemoteState: ((s: SyncState) => void) | null = null;
   /** Called when another tab asks for the current status (a new tab opened). */
   onHello: (() => void) | null = null;
+  /** Called when this tab's database connection was closed for good. */
+  onFatal: (() => void) | null = null;
   /** Undo stack (per tab, newest last). */
   readonly undoStack: UndoGroup[] = [];
 
@@ -207,7 +209,8 @@ export class DataStore {
     return this.fatalV;
   }
   getSaveError(): string | null {
-    return this.saveErrorV;
+    // A dead connection is reported by the fatal notice instead.
+    return this.fatalV ? null : this.saveErrorV;
   }
   reportSaveError(message: string | null): void {
     if (this.saveErrorV === message) return;
@@ -220,6 +223,7 @@ export class DataStore {
     if (this.fatalV) return;
     this.fatalV = 'versionchange';
     this.closed = true;
+    this.onFatal?.();
     try {
       this.db.close();
     } catch {
@@ -507,9 +511,20 @@ export class DataStore {
       if (!r.attempted) track(tx.store.put({ ...r, attempted: true }));
     }
     await tx.done;
-    this.outboxRecs = this.outboxRecs.map((r) =>
-      alive.has(r.op.opId) ? { ...r, attempted: true } : r,
-    );
+    // Ops another tab withdrew (undo) may still be in memory if its broadcast never reached us.
+    const gone = opIds.filter((id) => !alive.has(id));
+    const goneKeys = this.outboxRecs
+      .filter((r) => gone.includes(r.op.opId))
+      .map((r) => rowKey(r.op.entity, r.op.id));
+    this.outboxRecs = this.outboxRecs
+      .filter((r) => alive.has(r.op.opId) || !gone.includes(r.op.opId))
+      .map((r) => (alive.has(r.op.opId) ? { ...r, attempted: true } : r));
+    if (goneKeys.length > 0) {
+      this.indexOutbox();
+      this.recompute(goneKeys);
+      this.refreshStatus();
+      this.notify();
+    }
     return alive;
   }
 

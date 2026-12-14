@@ -6,6 +6,8 @@ import type { DataStore } from './store';
 export const PUSH_BATCH = 200;
 /** A push body stays around 1 MB (the server accepts 5 MB). */
 export const PUSH_MAX_BYTES = 1_000_000;
+/** A single op above this is rejected as too large instead of retried. */
+export const TOO_LARGE_BYTES = 512 * 1024;
 export const POLL_MS = 30_000;
 export const DEBOUNCE_MS = 500;
 export const SETTINGS_TTL_MS = 5 * 60_000;
@@ -83,6 +85,7 @@ export class SyncEngine {
     if (this.started) return;
     this.started = true;
     this.store.onLocalChange = () => this.kick('mutation');
+    this.store.onFatal = () => this.stop();
     this.store.onHello = () => this.store.setSyncState(this.store.syncState, true);
     this.store.onRemoteState = (s) => {
       // Another tab got us signed in again (or out): follow it.
@@ -105,6 +108,7 @@ export class SyncEngine {
     this.clearTimer();
     this.store.onLocalChange = null;
     this.store.onHello = null;
+    this.store.onFatal = null;
     this.store.onRemoteState = null;
   }
 
@@ -253,7 +257,7 @@ export class SyncEngine {
       // we never hear back, so undo must not withdraw them. Ops undone in the meantime are dropped.
       const alive = await store.markAttempted(candidates.map((o) => o.opId));
       const ops = candidates.filter((o) => alive.has(o.opId));
-      if (ops.length === 0) continue;
+      if (ops.length === 0) return; // an undo in another tab withdrew them; the cycle re-checks
       let res;
       try {
         res = await this.api.push(ops);
@@ -264,8 +268,13 @@ export class SyncEngine {
             continue;
           }
           const [only] = ops as [AnyOp];
-          await store.reject([{ opId: only.opId, reason: 'Change too large to sync' }]);
-          continue;
+          // Only a genuinely big op is dropped. A small op that gets 413 points at the network path
+          // (e.g. a proxy with a tiny body limit): keep it and retry with backoff.
+          if (new TextEncoder().encode(JSON.stringify(only)).length > TOO_LARGE_BYTES) {
+            await store.reject([{ opId: only.opId, reason: 'Change too large to sync' }]);
+            continue;
+          }
+          throw e;
         }
         throw e;
       }

@@ -1,3 +1,4 @@
+import { makeOp } from '@kaam/shared';
 import { describe, expect, it } from 'vitest';
 import { PUSH_MAX_BYTES, SyncEngine } from './sync';
 import { HttpStatusError } from './api';
@@ -70,7 +71,9 @@ describe('push batching', () => {
         ops.length > 2 ||
         ops.some(
           (o) =>
-            o.fields && 'notes' in o.fields && (o.fields as { notes: string }).notes === 'HUGE',
+            o.fields &&
+            'notes' in o.fields &&
+            ((o.fields as { notes: string }).notes ?? '').length > 500_000,
         )
       ) {
         throw new HttpStatusError(413);
@@ -80,7 +83,8 @@ describe('push batching', () => {
     const engine = new SyncEngine(store, api, fakeEnv());
     const id = await createTask({ title: 't' });
     for (let i = 0; i < 4; i++) await updateTask(id, { notes: `n${i}` });
-    await updateTask(id, { notes: 'HUGE' });
+    // bypasses action validation (notes are capped at 20k chars) to model an oversized op
+    await store.commit([makeOp(store.clock, 'task', id, 'patch', { notes: 'H'.repeat(600_000) })]);
     await updateTask(id, { notes: 'after' });
     await engine.syncNow();
     expect(store.pendingCount).toBe(0);

@@ -14,3 +14,4 @@ test-results
 # Claude Code agent worktrees
 .claude/
 client/dist-e2e
+server/src/**/*.d.ts
