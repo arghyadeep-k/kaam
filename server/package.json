@@ -9,11 +9,14 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@kaam/shared": "*",
     "@hono/node-server": "^2.1.11",
-    "hono": "^5.0.2"
+    "@kaam/shared": "*",
+    "better-sqlite3": "^13.2.0",
+    "hono": "^5.0.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
     "tsup": "^9.0.0",
     "tsx": "^4.23.16"

@@ -7,3 +7,4 @@ export * from './repeat';
 export * from './dates';
 export * from './filter';
 export * from './quickAdd';
+export * from './ics';
