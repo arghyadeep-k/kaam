@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createApi } from './api';
 import { DataContext, type DataContextValue } from './context';
-import { setStore } from './instance';
+import { setEngine, setStore } from './instance';
 import { makeTabSuffix } from './ids';
 import { DataStore, type StoreOptions } from './store';
 import { SyncEngine } from './sync';
@@ -37,6 +37,7 @@ export function DataProvider({
     given ? { store: given, engine: givenEngine ?? null } : null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
 
   useEffect(() => {
     if (given) {
@@ -46,7 +47,7 @@ export function DataProvider({
     let cancelled = false;
     let engine: SyncEngine | null = null;
     let opened: DataStore | null = null;
-    DataStore.open({ tabSuffix: PAGE_TAB_SUFFIX, ...options })
+    DataStore.open({ tabSuffix: PAGE_TAB_SUFFIX, onBlocked: () => setBlocked(true), ...options })
       .then((store) => {
         opened = store;
         if (cancelled) {
@@ -55,6 +56,7 @@ export function DataProvider({
         }
         setStore(store);
         engine = new SyncEngine(store, createApi());
+        setEngine(engine);
         engine.start();
         void persistStorage();
         setValue({ store, engine });
@@ -67,6 +69,7 @@ export function DataProvider({
       engine?.stop();
       opened?.close();
       setStore(null);
+      setEngine(null);
     };
     // The store is opened once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,7 +82,14 @@ export function DataProvider({
       </div>
     );
   }
-  if (!value)
-    return <div aria-busy="true" style={{ minHeight: '100vh', background: 'var(--bg)' }} />;
+  if (!value) {
+    return (
+      <div aria-busy="true" style={{ minHeight: '100vh', background: 'var(--bg)', padding: 24 }}>
+        {blocked && (
+          <p role="status">Kaam is updating. Close other Kaam tabs or windows to continue.</p>
+        )}
+      </div>
+    );
+  }
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

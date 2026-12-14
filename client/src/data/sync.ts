@@ -1,9 +1,11 @@
-import type { SyncState } from '@kaam/shared';
+import type { AnyOp, SyncState } from '@kaam/shared';
 import { HttpStatusError, NetworkError, UnauthorizedError, type Api } from './api';
 import { backoffDelay } from './backoff';
 import type { DataStore } from './store';
 
 export const PUSH_BATCH = 200;
+/** A push body stays around 1 MB (the server accepts 5 MB). */
+export const PUSH_MAX_BYTES = 1_000_000;
 export const POLL_MS = 30_000;
 export const DEBOUNCE_MS = 500;
 export const SETTINGS_TTL_MS = 5 * 60_000;
@@ -187,11 +189,15 @@ export class SyncEngine {
       store.setSyncState('syncing');
     }
     try {
-      // A pull can send ops back to pending (server reset) and a local edit can land mid-cycle: go again.
-      for (let i = 0; i < 3; i++) {
+      // Pull first: a restored or replaced server database is detected (cursor ahead of the server, or a
+      // different instanceId) BEFORE we push anything onto it. Then push, and pull again to confirm our ops.
+      // Still undetectable: a backup restored into the SAME database (same instanceId) after other devices
+      // already advanced its seq past our cursor; rows we hold that the backup lacks are then never removed.
+      await this.pull();
+      // A pull can send ops back to pending (reset) and a local edit can land mid-cycle: go again.
+      for (let i = 0; i < 3 && store.pendingOps(1).length > 0; i++) {
         await this.push();
         await this.pull();
-        if (store.pendingOps(1).length === 0) break;
       }
       await this.refreshSettings();
       await store.setLastSynced(new Date(this.env.now()).toISOString());
@@ -223,20 +229,47 @@ export class SyncEngine {
     this.schedule(backoffDelay(this.attempt++, this.env.rand));
   }
 
+  /** Oldest pending ops that fit in one request: at most PUSH_BATCH ops and about PUSH_MAX_BYTES of JSON. */
+  private takeBatch(limit: number): AnyOp[] {
+    const enc = new TextEncoder();
+    const out: AnyOp[] = [];
+    let bytes = 0;
+    for (const op of this.store.pendingOps(limit)) {
+      const n = enc.encode(JSON.stringify(op)).length + 1;
+      if (out.length > 0 && bytes + n > PUSH_MAX_BYTES) break;
+      out.push(op);
+      bytes += n;
+    }
+    return out;
+  }
+
   private async push(): Promise<void> {
     const store = this.store;
+    let limit = PUSH_BATCH;
     for (;;) {
-      const ops = store.pendingOps(PUSH_BATCH);
-      if (ops.length === 0) return;
-      const ids = ops.map((o) => o.opId);
-      ids.forEach((id) => store.inflight.add(id));
+      const candidates = this.takeBatch(limit);
+      if (candidates.length === 0) return;
+      // Persist "attempted" before the request: from here on the server may have applied the ops even if
+      // we never hear back, so undo must not withdraw them. Ops undone in the meantime are dropped.
+      const alive = await store.markAttempted(candidates.map((o) => o.opId));
+      const ops = candidates.filter((o) => alive.has(o.opId));
+      if (ops.length === 0) continue;
       let res;
       try {
         res = await this.api.push(ops);
-      } finally {
-        ids.forEach((id) => store.inflight.delete(id));
+      } catch (e) {
+        if (e instanceof HttpStatusError && e.status === 413) {
+          if (ops.length > 1) {
+            limit = Math.max(1, Math.floor(ops.length / 2));
+            continue;
+          }
+          const [only] = ops as [AnyOp];
+          await store.reject([{ opId: only.opId, reason: 'Change too large to sync' }]);
+          continue;
+        }
+        throw e;
       }
-      const sent = new Set(ids);
+      const sent = new Set(ops.map((o) => o.opId));
       const applied = res.applied.filter((id) => sent.has(id));
       const rejected = res.rejected.filter((r) => sent.has(r.opId));
       // Never adopt res.cursor as the pull cursor: it would skip other devices' changes.
@@ -280,6 +313,18 @@ export class SyncEngine {
       if (e instanceof UnauthorizedError) throw e;
       /* settings are optional */
     }
+  }
+
+  /** Signs out. The outbox is kept; the cached calendar-feed token is dropped. */
+  async logout(): Promise<void> {
+    try {
+      await this.api.logout();
+    } catch (e) {
+      if (e instanceof NetworkError) throw new Error('Cannot reach the server');
+      if (!(e instanceof UnauthorizedError)) throw e;
+    }
+    await this.store.clearFeedToken();
+    this.store.setSyncState('signedOut');
   }
 
   /** Signs in and resumes syncing. Throws Error('wrong password') or a network error. */

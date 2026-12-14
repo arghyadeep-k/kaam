@@ -1,6 +1,19 @@
 import { useEffect, useState } from 'react';
 import styles from './UpdateToast.module.css';
 
+const HOUR = 60 * 60 * 1000;
+
+/** Checks for a new worker every 60 minutes and whenever the tab becomes visible again. */
+function watchForUpdates(reg: ServiceWorkerRegistration): void {
+  const check = () => {
+    if (navigator.onLine !== false) reg.update().catch(() => undefined);
+  };
+  setInterval(check, HOUR);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') check();
+  });
+}
+
 type UpdateFn = (reload?: boolean) => Promise<void>;
 
 /**
@@ -18,6 +31,9 @@ export function UpdateToast({ test }: { test?: { waiting: boolean; onReload: () 
       if (cancelled) return;
       const fn = registerSW({
         onNeedRefresh: () => setWaiting(true),
+        onRegisteredSW: (_url, reg) => {
+          if (reg) watchForUpdates(reg);
+        },
         onRegisterError: (e) => console.warn('[kaam] service worker registration failed', e),
       });
       setUpdate(() => fn);

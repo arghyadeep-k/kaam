@@ -10,6 +10,6 @@
     "types": ["vite/client", "vite-plugin-pwa/client", "@testing-library/jest-dom/vitest"]
   },
   "include": ["src", "vite.config.ts"],
-  "exclude": ["src/sw"],
+  "exclude": ["src/sw", "src/data/integration"],
   "references": [{ "path": "../shared" }]
 }

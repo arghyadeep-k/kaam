@@ -90,7 +90,9 @@ class Plan {
 
   /** Spawn the single successor of a just-completed repeating task (unless it already exists). */
   spawn(task: Task, tagIds: ID[]): void {
-    const successorExists = this.store.get('task', successorId(task.id)) !== undefined;
+    // Only a LIVE successor blocks a spawn: after it was deleted, completing again revives it.
+    const existing = this.store.get('task', successorId(task.id));
+    const successorExists = existing !== undefined && !existing.row.deleted;
     const subtasks = this.store.liveByTask('subtask', task.id);
     for (const o of nextOccurrenceOps({
       task,

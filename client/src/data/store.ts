@@ -41,7 +41,7 @@ export interface ChannelLike {
 }
 
 export type ChannelMsg =
-  | { type: 'changed'; keys: string[]; full?: boolean; source: 'local' | 'pull' }
+  | { type: 'changed'; keys: string[]; full?: boolean; source: 'local' | 'pull'; hlc?: string }
   | { type: 'status'; state: SyncState }
   | { type: 'meta' }
   | { type: 'hello' };
@@ -61,6 +61,8 @@ export interface StoreOptions {
   wallNow?: () => number;
   /** Throw (instead of skip and record an issue) when a locally built op fails validation. */
   strictValidation?: boolean;
+  /** Another tab blocks our database upgrade. */
+  onBlocked?: () => void;
 }
 
 function defaultChannel(): ChannelLike | null {
@@ -75,6 +77,14 @@ function defaultChannel(): ChannelLike | null {
 
 const MAX_ISSUES = 100;
 
+/** Marks a request promise as observed; a failure still aborts the transaction (`tx.done` rejects). */
+function track(p: Promise<unknown>): void {
+  p.catch(() => undefined);
+}
+
+/** Why the database can no longer be used by this tab. */
+export type Fatal = 'versionchange' | null;
+
 export class DataStore {
   readonly deviceId: string;
   readonly clock: HLClock;
@@ -85,8 +95,6 @@ export class DataStore {
   onRemoteState: ((s: SyncState) => void) | null = null;
   /** Called when another tab asks for the current status (a new tab opened). */
   onHello: (() => void) | null = null;
-  /** Ops currently inside a push request. */
-  readonly inflight = new Set<string>();
   /** Undo stack (per tab, newest last). */
   readonly undoStack: UndoGroup[] = [];
 
@@ -107,6 +115,8 @@ export class DataStore {
   private chan: ChannelLike | null;
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
+  private fatalV: Fatal = null;
+  private saveErrorV: string | null = null;
 
   private cursorV = 0;
   private instanceIdV: string | null = null;
@@ -140,7 +150,12 @@ export class DataStore {
   }
 
   static async open(opts: StoreOptions = {}): Promise<DataStore> {
-    const db = await openKaamDB(opts.dbName);
+    const ref: { store?: DataStore } = {};
+    const db = await openKaamDB(opts.dbName, {
+      ...(opts.onBlocked ? { onBlocked: opts.onBlocked } : {}),
+      // Another tab upgrades the database: step aside so it can, and ask the user to reload.
+      onBlocking: () => ref.store?.handleVersionChange(),
+    });
     let deviceBase = await getMeta(db, 'deviceBase');
     if (!deviceBase) {
       // Another tab may race us here; the readwrite transaction keeps the first writer's value.
@@ -161,6 +176,7 @@ export class DataStore {
     const chan = opts.channel === undefined ? defaultChannel() : opts.channel;
     const strict = opts.strictValidation ?? import.meta.env.DEV;
     const store = new DataStore(db, deviceId, clock, chan, strict);
+    ref.store = store;
     await store.loadAll();
     store.stateV =
       typeof navigator !== 'undefined' && navigator.onLine === false
@@ -185,6 +201,33 @@ export class DataStore {
     this.db.close();
   }
 
+  // ---------- tab-level problems ----------
+
+  getFatal(): Fatal {
+    return this.fatalV;
+  }
+  getSaveError(): string | null {
+    return this.saveErrorV;
+  }
+  reportSaveError(message: string | null): void {
+    if (this.saveErrorV === message) return;
+    this.saveErrorV = message;
+    this.notify();
+  }
+
+  /** The database was upgraded by another tab: close our connection; the UI asks for a reload. */
+  handleVersionChange(): void {
+    if (this.fatalV) return;
+    this.fatalV = 'versionchange';
+    this.closed = true;
+    try {
+      this.db.close();
+    } catch {
+      /* already closed */
+    }
+    this.notify();
+  }
+
   // ---------- loading ----------
 
   private async loadAll(): Promise<void> {
@@ -193,6 +236,10 @@ export class DataStore {
       this.db.getAllFromIndex('outbox', 'seq'),
     ]);
     this.baseRows = new Map(base.map((b) => [rowKey(b.entity, b.id), b]));
+    // Causality: never issue a timestamp older than anything we have already seen.
+    let seen: string | undefined;
+    for (const b of base) seen = maxHLC(seen, (b.row as { updatedAt: string }).updatedAt);
+    if (seen) this.clock.receive(seen);
     this.outboxRecs = outbox.map(stripOpId);
     this.indexOutbox();
     await this.loadMeta();
@@ -203,8 +250,8 @@ export class DataStore {
   }
 
   private async loadMeta(): Promise<void> {
-    const [cursor, instanceId, settings, settingsAt, theme, issues, lastSynced] = await Promise.all(
-      [
+    const [cursor, instanceId, settings, settingsAt, theme, issues, lastSynced, hlc] =
+      await Promise.all([
         getMeta(this.db, 'cursor'),
         getMeta(this.db, 'instanceId'),
         getMeta(this.db, 'settings'),
@@ -212,8 +259,8 @@ export class DataStore {
         getMeta(this.db, 'theme'),
         getMeta(this.db, 'issues'),
         getMeta(this.db, 'lastSyncedAt'),
-      ],
-    );
+        getMeta(this.db, 'hlc'),
+      ]);
     this.cursorV = cursor ?? 0;
     this.instanceIdV = instanceId ?? null;
     this.settingsV = settings ?? null;
@@ -221,6 +268,8 @@ export class DataStore {
     this.themeV = theme ?? null;
     this.issuesV = issues ?? [];
     this.lastSyncedV = lastSynced ?? null;
+    // Another tab may have written (or pulled) newer timestamps than we have seen.
+    if (hlc) this.clock.receive(hlc);
   }
 
   private indexOutbox(): void {
@@ -343,12 +392,12 @@ export class DataStore {
     for (const op of ops) {
       const rec: OutboxRecord = { seq: ++seq, op, state: 'pending' };
       recs.push(rec);
-      void tx.objectStore('outbox').put(outboxToStored(rec));
+      track(tx.objectStore('outbox').put(outboxToStored(rec)));
     }
-    void tx.objectStore('meta').put(seq, 'seq');
+    track(tx.objectStore('meta').put(seq, 'seq'));
     const prevHlc = (await tx.objectStore('meta').get('hlc')) as string | undefined;
-    const top = maxHLC(prevHlc, ...ops.map((o) => o.ts));
-    if (top) void tx.objectStore('meta').put(top, 'hlc');
+    const top = maxHLC(prevHlc, ...ops.map((o) => o.ts)) as string;
+    if (top) track(tx.objectStore('meta').put(top, 'hlc'));
     await tx.done;
     const have = new Set(this.outboxRecs.map((r) => r.op.opId));
     this.outboxRecs.push(...recs.filter((r) => !have.has(r.op.opId)));
@@ -357,23 +406,24 @@ export class DataStore {
     this.recompute(keys);
     this.refreshStatus();
     this.notify();
-    this.post({ type: 'changed', keys, source: 'local' });
+    this.post({ type: 'changed', keys, source: 'local', hlc: top as string });
     this.onLocalChange?.();
   }
 
   /**
-   * Removes still-pending ops from the outbox (undo). Returns false, changing nothing, when any of them
-   * is gone, already sent, or being pushed right now.
+   * Removes ops from the outbox (undo). Returns false, changing nothing, when any of them is gone, sent,
+   * or was EVER attempted: a push whose response was lost may have been applied by the server, so such
+   * an op can only be compensated with inverse ops. The check runs inside the transaction, so it cannot
+   * race with a push that is starting (markAttempted is a transaction too).
    */
   async removePending(opIds: string[]): Promise<boolean> {
-    if (opIds.some((id) => this.inflight.has(id))) return false;
     const tx = this.db.transaction('outbox', 'readwrite');
     const recs = await Promise.all(opIds.map((id) => tx.store.get(id)));
-    if (recs.some((r) => !r || r.state !== 'pending')) {
+    if (recs.some((r) => !r || r.state !== 'pending' || r.attempted)) {
       await tx.done;
       return false;
     }
-    for (const id of opIds) void tx.store.delete(id);
+    for (const id of opIds) track(tx.store.delete(id));
     await tx.done;
     const gone = new Set(opIds);
     const keys = this.outboxRecs
@@ -421,7 +471,16 @@ export class DataStore {
   }
 
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(() => (this.closed ? (undefined as T) : fn()));
+    const run = this.queue.then(async () => {
+      if (this.closed) return undefined as T;
+      try {
+        return await fn();
+      } catch (e) {
+        // The tab closed (or the database was upgraded elsewhere) while this was running.
+        if (this.closed) return undefined as T;
+        throw e;
+      }
+    });
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -434,6 +493,26 @@ export class DataStore {
       .map((r) => r.op);
   }
 
+  /**
+   * Durably records that these ops are about to be sent. Returns the ids still in the outbox (an undo
+   * may have withdrawn some in the meantime); only those may be pushed.
+   */
+  async markAttempted(opIds: string[]): Promise<Set<string>> {
+    const tx = this.db.transaction('outbox', 'readwrite');
+    const alive = new Set<string>();
+    for (const id of opIds) {
+      const r = await tx.store.get(id);
+      if (!r) continue;
+      alive.add(id);
+      if (!r.attempted) track(tx.store.put({ ...r, attempted: true }));
+    }
+    await tx.done;
+    this.outboxRecs = this.outboxRecs.map((r) =>
+      alive.has(r.op.opId) ? { ...r, attempted: true } : r,
+    );
+    return alive;
+  }
+
   /** Marks pushed ops as sent. They stay in the view until a pull at or past `cursor` confirms them. */
   async markSent(opIds: string[], cursor: number): Promise<void> {
     if (opIds.length === 0) return;
@@ -442,7 +521,7 @@ export class DataStore {
     for (const id of ids) {
       const r = await tx.store.get(id);
       if (r && r.state === 'pending')
-        void tx.store.put({ ...r, state: 'sent', sentCursor: cursor });
+        track(tx.store.put({ ...r, state: 'sent', sentCursor: cursor }));
     }
     await tx.done;
     this.outboxRecs = this.outboxRecs.map((r) =>
@@ -464,11 +543,11 @@ export class DataStore {
       const r = await tx.objectStore('outbox').get(rj.opId);
       if (!r) continue;
       found.push(r);
-      void tx.objectStore('outbox').delete(rj.opId);
+      track(tx.objectStore('outbox').delete(rj.opId));
       issues.push({ opId: rj.opId, entity: r.op.entity, id: r.op.id, reason: rj.reason, at });
     }
     const trimmed = issues.slice(-MAX_ISSUES);
-    void tx.objectStore('meta').put(trimmed, 'issues');
+    track(tx.objectStore('meta').put(trimmed, 'issues'));
     await tx.done;
     const gone = new Set(found.map((r) => r.op.opId));
     const keys = found.map((r) => rowKey(r.op.entity, r.op.id));
@@ -514,12 +593,12 @@ export class DataStore {
    */
   async applyPull(resp: PullResponse, replaceBase: boolean): Promise<void> {
     const tx = this.db.transaction(['base', 'outbox', 'meta'], 'readwrite');
-    if (replaceBase) void tx.objectStore('base').clear();
+    if (replaceBase) track(tx.objectStore('base').clear());
     const touched: string[] = [];
     let top: string | undefined;
     for (const entity of Object.keys(resp.changes) as EntityName[]) {
       for (const row of resp.changes[entity] as { id: string; updatedAt: string }[]) {
-        void tx.objectStore('base').put({ entity, id: row.id, row } as BaseRecord);
+        track(tx.objectStore('base').put({ entity, id: row.id, row } as BaseRecord));
         touched.push(rowKey(entity, row.id));
         top = maxHLC(top, row.updatedAt);
       }
@@ -531,16 +610,20 @@ export class DataStore {
     for (const r of stored.sort((a, b) => a.seq - b.seq)) {
       if (replaceBase && r.state === 'sent') {
         const reset = { opId: r.opId, seq: r.seq, op: r.op, state: 'pending' as const };
-        void outStore.put(reset);
+        track(outStore.put(reset));
         fresh.push(stripOpId(reset));
       } else if (!replaceBase && r.state === 'sent' && (r.sentCursor ?? Infinity) <= resp.cursor) {
-        void outStore.delete(r.opId);
+        track(outStore.delete(r.opId));
         confirmed.push(rowKey(r.op.entity, r.op.id));
       } else fresh.push(stripOpId(r));
     }
     const meta = tx.objectStore('meta');
-    void meta.put(resp.cursor, 'cursor');
-    void meta.put(resp.instanceId, 'instanceId');
+    // Persist the newest timestamp we have seen, so a reload or another tab never issues an older one.
+    const prevHlc = (await meta.get('hlc')) as string | undefined;
+    const newest = maxHLC(prevHlc, top);
+    if (newest && newest !== prevHlc) track(meta.put(newest, 'hlc'));
+    track(meta.put(resp.cursor, 'cursor'));
+    track(meta.put(resp.instanceId, 'instanceId'));
     await tx.done;
 
     if (replaceBase) this.baseRows.clear();
@@ -560,19 +643,46 @@ export class DataStore {
     this.notify();
     this.post(
       replaceBase
-        ? { type: 'changed', keys: [], full: true, source: 'pull' }
-        : { type: 'changed', keys: [...touched, ...confirmed], source: 'pull' },
+        ? {
+            type: 'changed',
+            keys: [],
+            full: true,
+            source: 'pull',
+            ...(newest ? { hlc: newest } : {}),
+          }
+        : {
+            type: 'changed',
+            keys: [...touched, ...confirmed],
+            source: 'pull',
+            ...(newest ? { hlc: newest } : {}),
+          },
     );
   }
 
   async setSettings(settings: ServerSettings): Promise<void> {
     const tx = this.db.transaction('meta', 'readwrite');
     const now = Date.now();
-    void tx.store.put(settings, 'settings');
-    void tx.store.put(now, 'settingsAt');
+    track(tx.store.put(settings, 'settings'));
+    track(tx.store.put(now, 'settingsAt'));
     await tx.done;
     this.settingsV = settings;
     this.settingsAtV = now;
+    this.refreshStatus();
+    this.notify();
+    this.post({ type: 'meta' });
+  }
+
+  /** Forget the calendar-feed token (sign-out); it is fetched again after the next sign-in. */
+  async clearFeedToken(): Promise<void> {
+    const cur = this.settingsV;
+    if (!cur) return;
+    const next = { ...cur, feedToken: '' };
+    const tx = this.db.transaction('meta', 'readwrite');
+    track(tx.store.put(next, 'settings'));
+    track(tx.store.put(0, 'settingsAt'));
+    await tx.done;
+    this.settingsV = next;
+    this.settingsAtV = 0;
     this.refreshStatus();
     this.notify();
     this.post({ type: 'meta' });
@@ -612,6 +722,7 @@ export class DataStore {
     if (this.closed || !msg || typeof msg !== 'object') return;
     switch (msg.type) {
       case 'changed':
+        if (msg.hlc) this.clock.receive(msg.hlc);
         void this.reloadFromDb(msg.keys, msg.full === true).then(() => {
           if (msg.source === 'local') this.onLocalChange?.();
         });
@@ -648,5 +759,8 @@ export interface UndoGroup {
     id: string;
     kind: AnyOp['kind'];
     fields: Record<string, unknown>;
+    /** A re-create of a row: use the row's CURRENT fields (latest server state plus pending ops)
+     * instead of the snapshot, so the undo does not overwrite other devices' later edits. */
+    revive?: boolean;
   }[];
 }

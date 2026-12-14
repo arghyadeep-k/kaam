@@ -14,7 +14,7 @@
   "scripts": {
     "dev": "concurrently -n server,client -c blue,green \"npm run dev -w @kaam/server\" \"npm run dev -w @kaam/client\"",
     "build": "npm run build -w @kaam/shared && npm run build -w @kaam/client && npm run build -w @kaam/server",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p client/src/data/integration",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

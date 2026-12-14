@@ -1,0 +1,14 @@
+{
+  // Integration tests run the real client data layer against the real server app in-process, so they
+  // span both packages and are type-checked on their own (see the root `typecheck` script).
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "composite": false,
+    "declaration": false,
+    "noEmit": true,
+    "types": ["node", "vite/client", "@testing-library/jest-dom/vitest"]
+  },
+  "include": ["./**/*", "../../vite-env.d.ts"]
+}

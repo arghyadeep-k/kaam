@@ -53,7 +53,9 @@ describe('SyncStatus', () => {
         </SignInProvider>
       </DataProvider>,
     );
-    await userEvent.click(screen.getByRole('button', { name: /Sync issue/ }));
+    // the state text stays truthful; issues are their own button
+    expect(screen.getByText('Synced · offline ready')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /1 issue/ }));
     const dialog = screen.getByRole('dialog', { name: 'Sync issues' });
     expect(dialog).toHaveTextContent('bad date');
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
@@ -88,8 +90,42 @@ describe('sign-in', () => {
     await user.clear(field);
     await user.type(field, 'pw{Enter}');
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(server.rows.size).toBe(1);
+    await vi.waitFor(() => expect(server.rows.size).toBe(1));
     await vi.waitFor(() => expect(screen.getByText('Synced · offline ready')).toBeInTheDocument());
+  });
+});
+
+describe('sign-in focus', () => {
+  it('does not steal focus from an input the user is typing in, and focuses nothing on re-render', async () => {
+    const store = await testStore();
+    render(
+      <DataProvider store={store}>
+        <SignInProvider>
+          <input aria-label="Quick add" />
+          <SyncStatus />
+        </SignInProvider>
+      </DataProvider>,
+    );
+    const box = screen.getByLabelText('Quick add');
+    box.focus();
+    act(() => store.setSyncState('signedOut'));
+    expect(screen.getByRole('dialog', { name: 'Sign in to sync' })).toBeInTheDocument();
+    expect(box).toHaveFocus();
+    // a background re-render (e.g. another status broadcast) must not move focus either
+    act(() => store.setSyncState('signedOut'));
+    expect(box).toHaveFocus();
+  });
+  it('focuses the password field when the card opens with nothing being edited', async () => {
+    const store = await testStore();
+    render(
+      <DataProvider store={store}>
+        <SignInProvider>
+          <SyncStatus />
+        </SignInProvider>
+      </DataProvider>,
+    );
+    act(() => store.setSyncState('signedOut'));
+    expect(screen.getByLabelText('Password')).toHaveFocus();
   });
 });
 

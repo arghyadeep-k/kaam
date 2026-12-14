@@ -386,7 +386,7 @@ describe('recurrence', () => {
       expect(k[0]).toMatchObject({ title: 'Edited', deleted: false });
     });
 
-    it('a deleted successor stays deleted when the task is completed again', async () => {
+    it('a deleted successor is revived (once) when the task is completed again', async () => {
       const { app } = makeServer();
       const t = await mkTask(app);
       await app.request(`/api/tasks/${t.id}`, patch({ done: true }));
@@ -395,7 +395,7 @@ describe('recurrence', () => {
       await app.request(`/api/tasks/${t.id}`, patch({ done: true }));
       const k = await kids(app, t.id);
       expect(k).toHaveLength(1);
-      expect(k[0]?.deleted).toBe(true);
+      expect(k[0]?.deleted).toBe(false);
     });
 
     it('creating an already-done repeating task spawns too', async () => {

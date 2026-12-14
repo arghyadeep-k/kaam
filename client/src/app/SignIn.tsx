@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -24,6 +25,7 @@ export function SignIn({ open, onClose }: { open: boolean; onClose: () => void }
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fieldId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const active = status.state === 'signedOut' && open;
   useEffect(() => {
     if (!active) return;
@@ -31,7 +33,20 @@ export function SignIn({ open, onClose }: { open: boolean; onClose: () => void }
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [active, onClose]);
-  if (status.state !== 'signedOut' || !open) return null;
+  // Focus the field only when the card opens (never on a re-render), and never pull focus out of
+  // something the user is typing in; hand focus back when it closes.
+  useEffect(() => {
+    if (!active) return;
+    const prev = document.activeElement as HTMLElement | null;
+    const typing = !!prev?.matches?.(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
+    );
+    if (!typing) inputRef.current?.focus();
+    return () => {
+      if (prev && prev !== document.body && document.contains(prev)) prev.focus();
+    };
+  }, [active]);
+  if (!active) return null;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -67,7 +82,7 @@ export function SignIn({ open, onClose }: { open: boolean; onClose: () => void }
         </label>
         <input
           id={fieldId}
-          ref={(el) => el?.focus()}
+          ref={inputRef}
           type="password"
           autoComplete="current-password"
           required

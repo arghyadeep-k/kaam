@@ -14,6 +14,9 @@ export interface OutboxRecord {
   state: 'pending' | 'sent';
   /** Server cursor right after the push that applied this op. */
   sentCursor?: number;
+  /** Set (durably) BEFORE the op is first put on the wire: it may have reached the server, so it can
+   * never be withdrawn by undo, only compensated by inverse ops. */
+  attempted?: boolean;
 }
 
 export interface ServerSettings {
@@ -50,8 +53,17 @@ export type KDB = IDBPDatabase<KaamDB>;
 
 export const DB_VERSION = 1;
 
-export function openKaamDB(name = 'kaam'): Promise<KDB> {
+export interface OpenHooks {
+  /** Another tab holds an older version open and blocks our upgrade. */
+  onBlocked?: () => void;
+  /** Another tab wants to upgrade/delete the database: we must close it. */
+  onBlocking?: () => void;
+}
+
+export function openKaamDB(name = 'kaam', hooks: OpenHooks = {}): Promise<KDB> {
   return openDB<KaamDB>(name, DB_VERSION, {
+    blocked: () => hooks.onBlocked?.(),
+    blocking: () => hooks.onBlocking?.(),
     upgrade(db, oldVersion) {
       // Each step below is a migration from version N-1 to N.
       if (oldVersion < 1) {

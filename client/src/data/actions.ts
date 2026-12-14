@@ -26,7 +26,7 @@ import {
   type TaskFilter,
   type TaskTag,
 } from '@kaam/shared';
-import { getStore } from './instance';
+import { getEngine, getStore } from './instance';
 import { materializeRow, rowKey } from './materialize';
 import type { DataStore, UndoGroup } from './store';
 
@@ -161,6 +161,31 @@ function newTaskFields(input: CreateTaskInput, listId: ID): Record<string, unkno
 
 type InverseStep = UndoGroup['inverse'][number];
 
+/**
+ * Thrown by every mutating action when the local write fails (typically IndexedDB quota). Nothing was
+ * saved and nothing changed on screen, so a caller such as the quick-add box should KEEP its input text
+ * and may offer a retry. The store also raises `getSaveError()`, which the app shows as a toast.
+ */
+export class SaveError extends Error {
+  constructor(cause: unknown) {
+    super("Couldn't save. Storage may be full.");
+    this.name = 'SaveError';
+    this.cause = cause;
+  }
+}
+
+async function saving<T>(store: DataStore, fn: () => Promise<T>): Promise<T> {
+  try {
+    const r = await fn();
+    store.reportSaveError(null);
+    return r;
+  } catch (e) {
+    const err = new SaveError(e);
+    store.reportSaveError(err.message);
+    throw err;
+  }
+}
+
 function stripReserved(row: Record<string, unknown>): Record<string, unknown> {
   const out = { ...row };
   delete out.id;
@@ -175,7 +200,13 @@ function inverseOf(op: AnyOp, prev: Record<string, unknown> | undefined): Invers
   switch (op.kind) {
     case 'create':
       return live
-        ? { entity: op.entity, id: op.id, kind: 'create', fields: stripReserved(live) }
+        ? {
+            entity: op.entity,
+            id: op.id,
+            kind: 'create',
+            fields: stripReserved(live),
+            revive: true,
+          }
         : { entity: op.entity, id: op.id, kind: 'delete', fields: {} };
     case 'patch': {
       if (!prev) return null;
@@ -185,7 +216,13 @@ function inverseOf(op: AnyOp, prev: Record<string, unknown> | undefined): Invers
     }
     case 'delete':
       return live
-        ? { entity: op.entity, id: op.id, kind: 'create', fields: stripReserved(live) }
+        ? {
+            entity: op.entity,
+            id: op.id,
+            kind: 'create',
+            fields: stripReserved(live),
+            revive: true,
+          }
         : null;
   }
 }
@@ -217,7 +254,7 @@ async function commitDraft(d: Draft, opts: { undoable?: boolean } = {}): Promise
     good.push(op);
   }
   if (good.length === 0) return;
-  await store.commit(good);
+  await saving(store, () => store.commit(good));
   if (opts.undoable !== false) {
     store.undoStack.push({ opIds: good.map((o) => o.opId), inverse });
     if (store.undoStack.length > UNDO_LIMIT) store.undoStack.shift();
@@ -236,9 +273,18 @@ export async function undo(): Promise<boolean> {
   const store = getStore();
   const group = store.undoStack.pop();
   if (!group) return false;
-  if (await store.removePending(group.opIds)) return true;
+  if (await saving(store, () => store.removePending(group.opIds))) return true;
   const d = new Draft(store);
-  for (const s of group.inverse) d.add(s.entity, s.id, s.kind, s.fields);
+  for (const s of group.inverse) {
+    let fields = s.fields;
+    if (s.revive) {
+      // Re-create from the row as it is NOW (server's latest base + pending ops), not as it was when
+      // the action ran, so another device's later edits survive the undo.
+      const cur = store.row<Record<string, unknown>>(s.entity, s.id);
+      if (cur) fields = stripReserved(cur);
+    }
+    d.add(s.entity, s.id, s.kind, fields);
+  }
   await commitDraft(d, { undoable: false });
   return true;
 }
@@ -329,7 +375,8 @@ export async function setDone(id: ID, done: boolean): Promise<void> {
       tagIds,
       subtasks,
       clock: d.store.clock,
-      successorExists: d.store.row('task', successorId(id)) !== undefined,
+      // Only a LIVE successor blocks a spawn: if it was deleted (or undone), completing again revives it.
+      successorExists: d.get('task', successorId(id)) !== undefined,
     });
     for (const op of ops) d.push(op);
   });
@@ -502,4 +549,9 @@ export async function deleteSmartList(id: ID): Promise<void> {
     requireRow(d, 'smartList', id);
     d.add('smartList', id, 'delete');
   });
+}
+
+/** Signs out (the outbox is kept and syncs after the next sign-in). */
+export async function logout(): Promise<void> {
+  await getEngine()?.logout();
 }

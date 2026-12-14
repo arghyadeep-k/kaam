@@ -80,13 +80,15 @@ describe('hooks', () => {
 
     // A new tag re-renders only tag readers (and nothing task-shaped changes).
     const viewsBefore = counts.views;
+    const navBefore = counts.nav;
     await act(async () => {
       await createTag('home');
     });
     expect(counts.tags).toBeGreaterThan(base.tags as number);
     expect(counts.taskA).toBe(base.taskA);
-    expect(counts.nav).toBeDefined();
-    expect(counts.views).toBeGreaterThanOrEqual(viewsBefore as number);
+    // an unused tag changes no task view, so the task list and the counts do not re-render
+    expect(counts.views).toBe(viewsBefore);
+    expect(counts.nav).toBe(navBefore);
 
     // Completing A updates its reader and the nav count.
     await act(async () => {
@@ -129,12 +131,21 @@ describe('status text', () => {
       })),
     });
   it('matches the plan', () => {
-    expect(s('synced')).toEqual({ label: 'Synced · offline ready', dot: 'synced' });
+    expect(s('synced')).toEqual({ label: 'Synced · offline ready', dot: 'synced', issues: 0 });
     expect(s('syncing').label).toBe('Syncing…');
     expect(s('offline', 3).label).toBe('Offline · 3 changes saved locally');
     expect(s('offline', 1).label).toBe('Offline · 1 change saved locally');
-    expect(s('error')).toEqual({ label: 'Sync issue', dot: 'error' });
-    expect(s('synced', 0, 1)).toEqual({ label: 'Sync issue', dot: 'error' });
+    expect(s('error')).toEqual({ label: 'Sync issue', dot: 'error', issues: 0 });
+    // issues never mask the real state
+    expect(s('synced', 0, 1)).toEqual({
+      label: 'Synced · offline ready',
+      dot: 'synced',
+      issues: 1,
+    });
+    expect(s('offline', 2, 3)).toMatchObject({
+      label: 'Offline · 2 changes saved locally',
+      issues: 3,
+    });
     expect(s('signedOut', 2).label).toBe('Signed out · changes kept locally');
   });
 });

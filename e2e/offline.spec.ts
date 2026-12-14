@@ -271,3 +271,51 @@ test('8. expired session: edits queue, then sync after signing in again', async 
   await expect(page.getByTestId('pending')).toHaveText('0');
   expect(await titles(server)).toContain('Written while signed out 2');
 });
+
+test('6b. complete, undo, complete again leaves exactly one live successor on the server', async ({
+  device,
+  server,
+}) => {
+  const { page } = await device();
+  await page.getByTestId('repeat-input').fill('Undo cycle');
+  await page.getByTestId('repeat-submit').click();
+  await settle(page);
+  await row(page, 'Undo cycle').getByTestId('toggle-done').click();
+  await expect(row(page, 'Undo cycle')).toHaveCount(2);
+  await settle(page);
+  await page.getByTestId('undo').click(); // sent already: inverse ops
+  await expect(row(page, 'Undo cycle')).toHaveCount(1);
+  await settle(page);
+  expect((await server.tasks()).filter((t) => t.title === 'Undo cycle')).toHaveLength(1);
+  await row(page, 'Undo cycle').getByTestId('toggle-done').click();
+  await expect(row(page, 'Undo cycle')).toHaveCount(2);
+  await settle(page);
+  const all = (await server.tasks()).filter((t) => t.title === 'Undo cycle');
+  expect(all.filter((t) => t.done)).toHaveLength(1);
+  expect(all.filter((t) => !t.done)).toHaveLength(1);
+  expect(all.filter((t) => t.repeatOf !== null)).toHaveLength(1);
+});
+
+test('9. pending ops survive an offline reload and then sync', async ({ device, server }) => {
+  const { page, context } = await device();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload(); // the service worker now controls the page
+  await expect(page.getByTestId('sync-status')).toHaveText(SYNCED);
+  await context.setOffline(true);
+  await quickAdd(page, 'Survives reload one');
+  await quickAdd(page, 'Survives reload two');
+  await expect(page.getByTestId('pending')).toHaveText('2');
+  await page.reload();
+  await expect(row(page, 'Survives reload one')).toBeVisible();
+  await expect(row(page, 'Survives reload two')).toBeVisible();
+  await expect(page.getByTestId('pending')).toHaveText('2');
+  await expect(page.getByTestId('sync-status')).toHaveText('Offline · 2 changes saved locally');
+  await context.setOffline(false);
+  await expect(page.getByTestId('sync-status')).toHaveText(SYNCED, { timeout: 15_000 });
+  await expect(page.getByTestId('pending')).toHaveText('0');
+  const names = await titles(server);
+  expect(names).toContain('Survives reload one');
+  expect(names).toContain('Survives reload two');
+});

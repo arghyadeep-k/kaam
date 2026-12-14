@@ -17,24 +17,29 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  background: rgba(15, 17, 21, 0.45);
-  padding: 16px;
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+}
+.issues {
+  color: var(--danger);
 }
 .dialog {
-  width: min(440px, 100%);
+  width: min(440px, calc(100% - 32px));
   max-height: 80dvh;
   overflow: auto;
+  margin: auto;
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 20px;
+}
+.dialog::backdrop {
+  background: rgba(15, 17, 21, 0.45);
 }
 .title {
   margin: 0 0 12px;

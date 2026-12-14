@@ -1,15 +1,10 @@
-import { mkdirSync } from 'node:fs';
 import { SYNCED, expect, quickAdd, test } from './fixtures';
-
-const DIR =
-  '/private/tmp/claude-501/-Users-arghya-Code-kaam/5aeba277-9913-4c80-a27c-b44aa615d738/scratchpad/phase3-shots';
 
 for (const vp of [
   { name: 'desktop-1440', width: 1440, height: 900, route: '/tasks' },
   { name: 'phone-390', width: 390, height: 844, route: '/today' },
 ]) {
-  test(`status screenshots at ${vp.name}`, async ({ device }) => {
-    mkdirSync(DIR, { recursive: true });
+  test(`status screenshots at ${vp.name}`, async ({ device }, testInfo) => {
     const { page, context } = await device();
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
@@ -23,7 +18,7 @@ for (const vp of [
     const shot = async (state: string, text: string | RegExp) => {
       await page.goto(vp.route);
       await expect(page.getByTestId('sync-status')).toHaveText(text);
-      await page.screenshot({ path: `${DIR}/${vp.name}-${state}.png`, clip });
+      await page.screenshot({ path: testInfo.outputPath(`${vp.name}-${state}.png`), clip });
     };
 
     await shot('synced', SYNCED);
@@ -58,8 +53,19 @@ for (const vp of [
     });
     await quickAdd(page, 'Rejected task');
     await expect(page.getByTestId('issues')).toHaveText('1');
-    await shot('issue', 'Sync issue');
+    await shot('issue', SYNCED);
+    await expect(page.getByTestId('sync-issues')).toHaveText('· 1 issue');
+    await page.screenshot({ path: testInfo.outputPath(`${vp.name}-issue.png`), clip });
     await page.unroute('**/api/sync');
+
+    await page.route('**/api/sync*', (route) =>
+      route.fulfill({ status: 503, json: { error: 'down' } }),
+    );
+    await page.goto('/dev/data');
+    await page.getByTestId('sync-now').click();
+    await expect(page.getByTestId('state')).toHaveText('error');
+    await shot('error', 'Sync issue');
+    await page.unroute('**/api/sync*');
 
     await context.clearCookies();
     await page.goto('/dev/data');

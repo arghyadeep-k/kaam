@@ -83,11 +83,31 @@ export function useSmartLists(): SmartList[] {
   return useStoreSelector((s) => sortedSmart(s.getDataset().smartLists));
 }
 
-let viewsCache: { ds: Dataset; views: TaskView[] } | null = null;
-/** buildViews, recomputed only when one of the arrays it reads has changed. */
+const sameItems = <T>(a: readonly T[], b: readonly T[]): boolean =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+const sameSet = (a: ReadonlySet<string> | undefined, b: ReadonlySet<string> | undefined): boolean =>
+  a === b || (!!a && !!b && a.size === b.size && [...a].every((x) => b.has(x)));
+
+/** buildViews makes a fresh virtual Inbox each time, so compare lists by what they show. */
+const sameList = (a: List | undefined, b: List | undefined): boolean =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.id === b.id &&
+    a.name === b.name &&
+    a.sort === b.sort &&
+    a.updatedAt === b.updatedAt);
+
+let viewsCache: { ds: Dataset; views: TaskView[]; byId: Map<ID, TaskView> } | null = null;
+/**
+ * buildViews, recomputed only when one of the arrays it reads has changed. A task's view object is
+ * reused when nothing it shows changed (task, list, tags, subtasks), and the whole array is reused
+ * when no view changed, so an edit to an unrelated tag or list re-renders no list or count.
+ */
 export function allViews(ds: Dataset): TaskView[] {
   const c = viewsCache?.ds;
   if (
+    viewsCache &&
     c &&
     c.tasks === ds.tasks &&
     c.taskTags === ds.taskTags &&
@@ -95,11 +115,34 @@ export function allViews(ds: Dataset): TaskView[] {
     c.tags === ds.tags &&
     c.subtasks === ds.subtasks
   ) {
-    return (viewsCache as { views: TaskView[] }).views;
+    return viewsCache.views;
   }
-  const views = buildViews(ds);
-  viewsCache = { ds, views };
-  return views;
+  const prev = viewsCache;
+  const built = buildViews(ds);
+  let reused = 0;
+  const views = built.map((v) => {
+    const p = prev?.byId.get(v.task.id);
+    if (
+      p &&
+      p.task === v.task &&
+      sameList(p.list, v.list) &&
+      sameItems(p.tags, v.tags) &&
+      sameItems(p.subtasks, v.subtasks) &&
+      sameSet(p.liveListIds, v.liveListIds)
+    ) {
+      reused++;
+      return p;
+    }
+    return v;
+  });
+  const unchanged =
+    prev &&
+    reused === views.length &&
+    views.length === prev.views.length &&
+    sameItems(views, prev.views);
+  const result = unchanged ? prev.views : views;
+  viewsCache = { ds, views: result, byId: new Map(result.map((v) => [v.task.id, v])) };
+  return result;
 }
 
 /** Tasks matching `filter` for `today`, sorted by due date/time. Stable while nothing relevant changes. */
@@ -199,4 +242,11 @@ export function useSyncActions() {
     dismissIssue: (opId: string) => store.dismissIssue(opId),
     dismissAllIssues: () => store.dismissAllIssues(),
   };
+}
+
+/** Tab-level problems: the database was upgraded elsewhere, or the last local write failed. */
+export function useStoreNotices(): { fatal: 'versionchange' | null; saveError: string | null } {
+  const fatal = useStoreSelector((s) => s.getFatal());
+  const saveError = useStoreSelector((s) => s.getSaveError());
+  return { fatal, saveError };
 }

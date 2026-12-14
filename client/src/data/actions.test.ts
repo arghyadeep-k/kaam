@@ -120,7 +120,7 @@ describe('setDone and recurrence', () => {
     expect(store.outbox().length - before).toBe(1); // only the done patch
   });
 
-  it('does not re-spawn when the successor is in base (server-confirmed), even deleted', async () => {
+  it('a live successor (in base or outbox) blocks a spawn; a deleted one is revived exactly once', async () => {
     const store = await testStore();
     const server = new FakeServer();
     const engine = new SyncEngine(store, server.api(), fakeEnv());
@@ -132,16 +132,25 @@ describe('setDone and recurrence', () => {
     await setDone(id, true);
     await engine.syncNow();
     expect(store.pendingCount).toBe(0);
+    // live successor in base: completing again does nothing new
+    await setDone(id, false);
+    await setDone(id, true);
+    expect(store.outbox().filter((o) => o.op.kind === 'create')).toHaveLength(0);
+    await engine.syncNow();
+    // deleted successor: completing again revives it, once
     await deleteTask(successorId(id));
     await engine.syncNow();
     expect(tasks().some((t) => t.id === successorId(id))).toBe(false);
     await setDone(id, false);
     await setDone(id, true);
-    expect(tasks().some((t) => t.id === successorId(id))).toBe(false);
-    const created = store
-      .outbox()
-      .filter((o) => o.op.kind === 'create' && o.op.id === successorId(id));
-    expect(created).toHaveLength(0);
+    expect(tasks().filter((t) => t.id === successorId(id))).toHaveLength(1);
+    await setDone(id, false);
+    await setDone(id, true);
+    expect(
+      store.outbox().filter((o) => o.op.kind === 'create' && o.op.id === successorId(id)),
+    ).toHaveLength(1);
+    await engine.syncNow();
+    expect(tasks().filter((t) => t.repeatOf === id)).toHaveLength(1);
   });
 
   it('does not spawn for a non-repeating task', async () => {

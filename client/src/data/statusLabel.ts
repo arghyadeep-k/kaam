@@ -1,24 +1,28 @@
 import type { SyncState } from '@kaam/shared';
 import type { FullStatus } from './store';
 
-/** The sidebar/phone status line and the dot to draw next to it. */
+/**
+ * The status line text and dot. Issues never mask the real state: they are reported separately
+ * (`issues`) so the UI can add a "· N issues" button next to the state.
+ */
 export function describeStatus(s: Pick<FullStatus, 'state' | 'pending' | 'issues'>): {
   label: string;
   dot: SyncState;
+  issues: number;
 } {
-  if (s.state === 'signedOut')
-    return { label: 'Signed out · changes kept locally', dot: 'signedOut' };
-  if (s.issues.length > 0 || s.state === 'error') return { label: 'Sync issue', dot: 'error' };
+  const issues = s.issues.length;
+  const out = (label: string, dot: SyncState) => ({ label, dot, issues });
+  if (s.state === 'signedOut') return out('Signed out · changes kept locally', 'signedOut');
+  if (s.state === 'error') return out('Sync issue', 'error');
   if (s.state === 'offline') {
     const n = s.pending;
-    return {
-      label:
-        n === 0
-          ? 'Offline · no pending changes'
-          : `Offline · ${n} ${n === 1 ? 'change' : 'changes'} saved locally`,
-      dot: 'offline',
-    };
+    return out(
+      n === 0
+        ? 'Offline · no pending changes'
+        : `Offline · ${n} ${n === 1 ? 'change' : 'changes'} saved locally`,
+      'offline',
+    );
   }
-  if (s.state === 'syncing') return { label: 'Syncing…', dot: 'syncing' };
-  return { label: 'Synced · offline ready', dot: 'synced' };
+  if (s.state === 'syncing') return out('Syncing…', 'syncing');
+  return out('Synced · offline ready', 'synced');
 }
