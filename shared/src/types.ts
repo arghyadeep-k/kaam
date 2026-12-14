@@ -7,7 +7,9 @@ export type ISODate = string;
 /** "09:00", 24h. */
 export type HHMM = string;
 export type RepeatRule =
-  { kind: 'days' | 'weeks' | 'months'; every: number } | { kind: 'monthlyOn'; day: number }; // 1..31, clamps to month end
+  | { kind: 'days' | 'weeks'; every: number }
+  | { kind: 'months'; every: number; anchorDay?: number }
+  | { kind: 'monthlyOn'; day: number }; // 1..31, clamps to month end
 
 interface Base {
   id: ID;

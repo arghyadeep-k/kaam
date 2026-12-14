@@ -258,3 +258,91 @@ describe('parseQuickAdd: details', () => {
     expect(run('^"').title).toBe('^"');
   });
 });
+
+describe('parseQuickAdd: hardening', () => {
+  const cases: Case[] = [
+    // prototype-ish words stay plain titles
+    ['Refactor the constructor', { title: 'Refactor the constructor', dueDate: null }],
+    ['Explain __proto__', { title: 'Explain __proto__', dueDate: null }],
+    ['Fix toString bug', { title: 'Fix toString bug', dueDate: null }],
+    ['constructor 5 tests', { title: 'constructor 5 tests', dueDate: null }],
+    ['Check hasOwnProperty usage', { title: 'Check hasOwnProperty usage', dueDate: null }],
+    // full weekday names only as last token or after on/by/due/next
+    ['Black Friday deals research', { title: 'Black Friday deals research', dueDate: null }],
+    ['Sunday school prep', { title: 'Sunday school prep', dueDate: null }],
+    ['Call mom sunday', { title: 'Call mom', dueDate: '2026-12-20' }],
+    [
+      'Dentist next tue 3pm #health',
+      { title: 'Dentist', dueDate: '2026-12-22', dueTime: '15:00', tagNames: ['health'] },
+    ],
+    ['Sun cream', { title: 'Sun cream', dueDate: null }],
+    ['Buy sun cream sat', { title: 'Buy sun cream', dueDate: '2026-12-19' }],
+    // noon/midnight
+    ['Watch Midnight Express', { title: 'Watch Midnight Express', dueTime: null }],
+    ['High noon rehearsal', { title: 'High noon rehearsal', dueTime: null }],
+    ['Lunch tomorrow at noon', { title: 'Lunch', dueDate: '2026-12-15', dueTime: '12:00' }],
+    ['Deploy at midnight', { title: 'Deploy', dueTime: '00:00' }],
+    ['Lunch noon', { title: 'Lunch', dueTime: '12:00' }],
+    // leading words before month dates
+    ['Renew passport by march 3', { title: 'Renew passport', dueDate: '2027-03-03' }],
+    ['File taxes due 15 apr', { title: 'File taxes', dueDate: '2027-04-15' }],
+    ['Party on dec 25', { title: 'Party', dueDate: '2026-12-25' }],
+    // monthly on
+    ['Pay rent monthly on the 1st', { title: 'Pay rent', repeat: { kind: 'monthlyOn', day: 1 } }],
+    [
+      'Pay rent every month on the 1st',
+      { title: 'Pay rent', repeat: { kind: 'monthlyOn', day: 1 } },
+    ],
+    // weekday repeats
+    ['every monday', { title: '', repeat: { kind: 'weeks', every: 1 }, dueDate: '2026-12-14' }],
+    [
+      'Standup every monday 9am',
+      {
+        title: 'Standup',
+        repeat: { kind: 'weeks', every: 1 },
+        dueDate: '2026-12-14',
+        dueTime: '09:00',
+      },
+    ],
+    ['Gym every wed', { title: 'Gym', repeat: { kind: 'weeks', every: 1 }, dueDate: '2026-12-16' }],
+    ['Review every sunday', { title: 'Review', dueDate: '2026-12-20' }],
+    // tags must start with a letter
+    ['Fix bug #123', { title: 'Fix bug #123', tagNames: [] }],
+    ['Fix #bug-42, then deploy.', { title: 'Fix then deploy.', tagNames: ['bug-42'] }],
+    // bare evening times
+    ['Meet at 5:30', { title: 'Meet', dueTime: '17:30' }],
+    ['Meet at 5', { title: 'Meet', dueTime: '17:00' }],
+    ['Meet at 10', { title: 'Meet', dueTime: '10:00' }],
+    ['Meet at 5pm', { title: 'Meet', dueTime: '17:00' }],
+    ['Meet at 9am', { title: 'Meet', dueTime: '09:00' }],
+    ['Gym today 7', { title: 'Gym 7', dueTime: null }],
+    // months repeats carry anchorDay
+    [
+      'Rent monthly dec 31',
+      { title: 'Rent', dueDate: '2026-12-31', repeat: { kind: 'months', every: 1, anchorDay: 31 } },
+    ],
+    [
+      'Check every 2 months jan 15',
+      {
+        title: 'Check',
+        dueDate: '2027-01-15',
+        repeat: { kind: 'months', every: 2, anchorDay: 15 },
+      },
+    ],
+    ['Pay monthly', { title: 'Pay', dueDate: null, repeat: { kind: 'months', every: 1 } }],
+    // other verifier phrases
+    ['Email Sam re: Q1 #work', { title: 'Email Sam re: Q1', tagNames: ['work'] }],
+    ['Read 1984', { title: 'Read 1984' }],
+    ['Order 3 pizzas for 12 people', { title: 'Order 3 pizzas for 12 people' }],
+    ['Plan May day', { title: 'Plan May day', dueDate: null }],
+    ['Feb 29 party', { title: 'Feb 29 party', dueDate: null }],
+    ['Mon', { title: '', dueDate: '2026-12-14' }],
+    ['Move ^Inbox ^Work last list wins', { listName: 'Work' }],
+  ];
+  it.each(cases)('%s', (input, expected) => {
+    expect(run(input)).toMatchObject(expected);
+  });
+  it('title can end up empty', () => {
+    expect(run('#home').title).toBe('');
+  });
+});

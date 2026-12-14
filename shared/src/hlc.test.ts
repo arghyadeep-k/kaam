@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { compareHLC, createClock, encodeHLC, maxHLC, parseHLC, ZERO_HLC } from './hlc';
+import {
+  compareHLC,
+  createClock,
+  encodeHLC,
+  hlcDriftMs,
+  MAX_FUTURE_DRIFT_MS,
+  maxHLC,
+  parseHLC,
+  ZERO_HLC,
+} from './hlc';
 
 declare const console: { warn(...a: unknown[]): void };
 
@@ -53,15 +62,20 @@ describe('createClock', () => {
     expect(parseHLC(b).ms).toBe(5000);
     expect(parseHLC(d)).toMatchObject({ ms: 7000, counter: 0 });
   });
-  it('receive from the future advances past the remote, and warns beyond drift without throwing', () => {
+  it('receive from beyond maxDriftMs is ignored (and logged); never throws', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const c = createClock('me', { wallNow: () => 1000, maxDriftMs: 100 });
     const remote = encodeHLC(5000, 3, 'other');
     expect(() => c.receive(remote)).not.toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
-    const n = c.now();
-    expect(n > remote).toBe(true);
+    expect(c.now() < remote).toBe(true);
     warn.mockRestore();
+  });
+  it('receive from the near future (within drift) advances past the remote', () => {
+    const c = createClock('me', { wallNow: () => 1000, maxDriftMs: 5000 });
+    const remote = encodeHLC(5000, 3, 'other');
+    c.receive(remote);
+    expect(c.now() > remote).toBe(true);
   });
   it('receive within drift does not warn; old remotes do not rewind; garbage is ignored', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -85,6 +99,33 @@ describe('createClock', () => {
     const c = createClock('me', { wallNow: () => 10, initial: encodeHLC(10, 99999, 'me') });
     const n = c.now();
     expect(n).toBe(encodeHLC(11, 0, 'me'));
+  });
+  it('saturates near MAX_MS instead of throwing', () => {
+    const MAX = 999999999999999;
+    const c = createClock('me', { wallNow: () => 10, initial: encodeHLC(MAX, 99998, 'me') });
+    expect(c.now()).toBe(encodeHLC(MAX, 99999, 'me'));
+    expect(c.now()).toBe(encodeHLC(MAX, 99999, 'me'));
+    const c2 = createClock('me', { wallNow: () => 10, initial: encodeHLC(MAX - 1, 99999, 'me') });
+    expect(c2.now()).toBe(encodeHLC(MAX, 0, 'me'));
+    expect(c2.now()).toBe(encodeHLC(MAX, 1, 'me'));
+    const c3 = createClock('me', {
+      wallNow: () => Number.MAX_SAFE_INTEGER,
+      initial: encodeHLC(MAX, 5, 'me'),
+    });
+    expect(() => c3.now()).not.toThrow();
+  });
+  it('hlcDriftMs', () => {
+    expect(hlcDriftMs(encodeHLC(5000, 0, 'a'), 1000)).toBe(4000);
+    expect(hlcDriftMs(encodeHLC(500, 0, 'a'), 1000)).toBe(0);
+    expect(hlcDriftMs('junk', 1000)).toBe(0);
+    expect(MAX_FUTURE_DRIFT_MS).toBe(86_400_000);
+  });
+  it('equal (ms, counter) with different deviceIds order deterministically', () => {
+    const a = encodeHLC(5, 2, 'devA');
+    const b = encodeHLC(5, 2, 'devB');
+    expect(a < b).toBe(true);
+    expect(a).not.toBe(b);
+    expect([b, a].sort()).toEqual([a, b]);
   });
   it('two clocks never produce equal values', () => {
     const a = createClock('a', { wallNow: () => 1 });

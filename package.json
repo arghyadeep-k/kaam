@@ -19,7 +19,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test:tz": "for tz in America/New_York Asia/Kolkata Pacific/Auckland UTC; do echo \"== TZ=$tz\"; TZ=$tz vitest run --project shared --project server || exit 1; done"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

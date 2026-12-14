@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createClock, encodeHLC, ZERO_HLC } from './hlc';
+import { isReservedDeviceId, RESERVED_DEVICE_PREFIXES } from './ops';
 import { taskTagId, ulid } from './id';
 import {
   applyOp,
@@ -431,16 +432,112 @@ describe('validateOp rejects', () => {
   });
 });
 
+describe('validateOp hardening', () => {
+  const fullTask = {
+    title: 'T',
+    listId: 'L1',
+    dueDate: null,
+    dueTime: null,
+    repeat: null,
+    reminder: null,
+    notes: '',
+    done: false,
+    doneAt: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    repeatOf: null,
+  };
+  it('creates need the full schema; patches stay partial', () => {
+    expect(validateOp(base({ kind: 'create', fields: fullTask })).ok).toBe(true);
+    const missing: Record<string, unknown> = { ...fullTask };
+    delete missing.notes;
+    const r = validateOp(base({ kind: 'create', fields: missing }));
+    expect(r.ok).toBe(false);
+    expect(validateOp(base({ kind: 'create', fields: { title: 'x' } })).ok).toBe(false);
+    expect(validateOp(base({ kind: 'patch', fields: { title: 'x' } })).ok).toBe(true);
+    const lc = validateOp(base({ entity: 'list', id: 'l', kind: 'create', fields: { name: 'n' } }));
+    expect(lc.ok).toBe(false);
+  });
+  it('months anchorDay is optional on create and bounded 1..31', () => {
+    const mk = (repeat: unknown) =>
+      validateOp(base({ kind: 'create', fields: { ...fullTask, repeat } }));
+    expect(mk({ kind: 'months', every: 1 }).ok).toBe(true);
+    expect(mk({ kind: 'months', every: 1, anchorDay: 31 }).ok).toBe(true);
+    expect(mk({ kind: 'months', every: 1, anchorDay: 0 }).ok).toBe(false);
+    expect(mk({ kind: 'months', every: 1, anchorDay: 32 }).ok).toBe(false);
+    expect(mk({ kind: 'days', every: 1, anchorDay: 3 }).ok).toBe(false);
+  });
+  it('deviceId charset', () => {
+    for (const d of ['a', 'Dev_1-x', 'x'.repeat(40)]) {
+      expect(validateOp(base({ deviceId: d, ts: encodeHLC(5, 0, d) })).ok).toBe(true);
+    }
+    for (const d of ['a b', 'a\n', 'x'.repeat(41), '', 'é']) {
+      const ts = d.includes(':') ? 'x' : `000000000000005:00000:${d}`;
+      expect(validateOp(base({ deviceId: d, ts })).ok, JSON.stringify(d)).toBe(false);
+    }
+    expect(validateOp(base({ deviceId: 'a:b', ts: '000000000000005:00000:a:b' })).ok).toBe(false);
+  });
+  it('reserved device ids', () => {
+    expect(RESERVED_DEVICE_PREFIXES).toEqual(['server', 'seed']);
+    for (const d of ['server', 'SERVER', 'seed', 'server-1', 'seed_x'])
+      expect(isReservedDeviceId(d)).toBe(true);
+    for (const d of ['seeder', 'servers', 'ABCDE12345', 'web'])
+      expect(isReservedDeviceId(d)).toBe(false);
+  });
+  it('taskTag: patch cannot change taskId/tagId; create needs both and a matching id', () => {
+    const tt = (kind: string, fields: unknown, id = 'T:G') =>
+      validateOp(base({ entity: 'taskTag', id, kind, fields }));
+    expect(tt('patch', { taskId: 'T' }).ok).toBe(false);
+    expect(tt('patch', { tagId: 'G' }).ok).toBe(false);
+    expect(tt('create', { taskId: 'T' }).ok).toBe(false);
+    expect(tt('create', { taskId: 'T', tagId: 'G' }).ok).toBe(true);
+    expect(tt('create', { taskId: 'T', tagId: 'X' }).ok).toBe(false);
+  });
+  it('rejects prototype-pollution keys at any depth', () => {
+    const parse = (s: string) => JSON.parse(s) as unknown;
+    const cases = [
+      '{"__proto__":{"x":1}}',
+      '{"repeat":{"kind":"days","every":1,"__proto__":{}}}',
+      '{"repeat":{"constructor":1}}',
+      '{"notes":"ok","prototype":1}',
+    ];
+    for (const c of cases) {
+      expect(validateOp(base({ fields: parse(c) })).ok, c).toBe(false);
+    }
+    const sl = validateOp(
+      base({
+        entity: 'smartList',
+        id: 's',
+        fields: { filter: parse('{"view":"all","constructor":1}') },
+      }),
+    );
+    expect(sl.ok).toBe(false);
+  });
+  it('tag names must start with a letter', () => {
+    const t = (name: string) => validateOp(base({ entity: 'tag', id: 'g', fields: { name } })).ok;
+    expect(t('home')).toBe(true);
+    expect(t('123')).toBe(false);
+    expect(t('9lives')).toBe(false);
+  });
+  it('equal (ms, counter) from different devices still orders deterministically in applyOp', () => {
+    const o1 = op({ ts: T(5, 1, 'devA'), fields: { title: 'A' } });
+    const o2 = op({ ts: T(5, 1, 'devB'), fields: { title: 'B' } });
+    const x = applyOp(applyOp(undefined, o1).next, o2).next;
+    const y = applyOp(applyOp(undefined, o2).next, o1).next;
+    expect(x).toEqual(y);
+    expect(x.row.title).toBe('B');
+  });
+});
+
 describe('makeOp', () => {
   it('builds valid ops stamped by the clock', () => {
     const c = createClock('devX', { wallNow: () => 1_700_000_000_000 });
     const entities: EntityName[] = ['task'];
     expect(entities).toHaveLength(1);
-    const o = makeOp(c, 'task', 't9', 'create', { title: 'x' });
+    const o = makeOp(c, 'task', 't9', 'patch', { title: 'x' });
     expect(o).toMatchObject({
       entity: 'task',
       id: 't9',
-      kind: 'create',
+      kind: 'patch',
       deviceId: 'devX',
       fields: { title: 'x' },
     });

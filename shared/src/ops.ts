@@ -178,8 +178,13 @@ const reminderS = z
 
 const repeatS = z.union([
   z.strictObject({
-    kind: z.enum(['days', 'weeks', 'months']),
+    kind: z.enum(['days', 'weeks']),
     every: z.number().int().min(1).max(999),
+  }),
+  z.strictObject({
+    kind: z.literal('months'),
+    every: z.number().int().min(1).max(999),
+    anchorDay: z.number().int().min(1).max(31).optional(),
   }),
   z.strictObject({ kind: z.literal('monthlyOn'), day: z.number().int().min(1).max(31) }),
 ]);
@@ -220,7 +225,10 @@ const fieldSchemas = {
   tag: z.strictObject({
     name: z
       .string()
-      .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, 'must be lowercase letters, digits, _ or - (max 40)'),
+      .regex(
+        /^[a-z][a-z0-9_-]{0,39}$/,
+        'must start with a lowercase letter, then letters, digits, _ or - (max 40)',
+      ),
     color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'must be a #RRGGBB colour'),
   }),
   taskTag: z.strictObject({ taskId: idS, tagId: idS }),
@@ -240,6 +248,41 @@ const fieldSchemas = {
 const partialSchemas = Object.fromEntries(
   ENTITY_NAMES.map((e) => [e, fieldSchemas[e].partial()]),
 ) as unknown as Record<EntityName, z.ZodType>;
+/** Creates must carry every field (only optional ones such as repeat.anchorDay may be absent). */
+const fullSchemas = fieldSchemas as unknown as Record<EntityName, z.ZodType>;
+
+/**
+ * Device ids that clients may not use (the server writes ops as these). A device id is reserved when,
+ * lower-cased, it equals a prefix or starts with the prefix followed by '-' or '_'.
+ *
+ * Every client TAB must use its own deviceId (stable base + per-tab suffix); sharing one between
+ * concurrent writers breaks the "equal HLC means the same op" invariant that merging relies on.
+ */
+export const RESERVED_DEVICE_PREFIXES = ['server', 'seed'] as const;
+export function isReservedDeviceId(deviceId: string): boolean {
+  const d = deviceId.toLowerCase();
+  return RESERVED_DEVICE_PREFIXES.some(
+    (p) => d === p || d.startsWith(p + '-') || d.startsWith(p + '_'),
+  );
+}
+
+const deviceIdRe = /^[0-9A-Za-z_-]{1,40}$/;
+const POISON = ['__proto__', 'constructor', 'prototype'];
+
+/** Returns the path of the first prototype-pollution key found, if any. */
+function findPoisonKey(v: unknown, path: string, depth = 0): string | undefined {
+  if (typeof v !== 'object' || v === null || depth > 8) return undefined;
+  for (const k of Object.keys(v)) {
+    if (POISON.includes(k)) return path ? `${path}.${k}` : k;
+    const hit = findPoisonKey(
+      (v as Record<string, unknown>)[k],
+      path ? `${path}.${k}` : k,
+      depth + 1,
+    );
+    if (hit) return hit;
+  }
+  return undefined;
+}
 
 function fmtIssue(prefix: string, i: z.core.$ZodIssue): string {
   const path = i.path.length ? ` ${i.path.join('.')}` : '';
@@ -280,13 +323,8 @@ export function validateOp(op: unknown): { ok: true; op: AnyOp } | { ok: false; 
   } else if (!idRe.test(o.id)) {
     return fail(`${entity}: id must be 1-64 characters of letters, digits, _ or -`);
   }
-  if (
-    typeof o.deviceId !== 'string' ||
-    o.deviceId.length === 0 ||
-    o.deviceId.includes(':') ||
-    o.deviceId.length > 64
-  ) {
-    return fail("deviceId must be a non-empty string without ':'");
+  if (typeof o.deviceId !== 'string' || !deviceIdRe.test(o.deviceId)) {
+    return fail('deviceId must be 1-40 characters of letters, digits, _ or -');
   }
   if (typeof o.ts !== 'string' || !hlcRe.test(o.ts))
     return fail('ts is not a valid hybrid logical clock value');
@@ -303,14 +341,21 @@ export function validateOp(op: unknown): { ok: true; op: AnyOp } | { ok: false; 
     if (Object.keys(fields).length > 0) return fail(`${entity}: a delete must not carry fields`);
     return { ok: true, op: o as unknown as AnyOp };
   }
-  const parsed = partialSchemas[entity].safeParse(fields);
+  const poison = findPoisonKey(fields, '');
+  if (poison) return fail(`${entity}: field '${poison}' is not allowed`);
+  if (entity === 'taskTag' && o.kind === 'patch') {
+    for (const k of ['taskId', 'tagId']) {
+      if (k in fields) return fail(`taskTag: '${k}' cannot be changed by a patch`);
+    }
+  }
+  const parsed = (o.kind === 'create' ? fullSchemas : partialSchemas)[entity].safeParse(fields);
   if (!parsed.success) {
     const i = parsed.error.issues[0] as z.core.$ZodIssue;
     return fail(fmtIssue(`${entity} ${o.kind}`, i));
   }
   if (entity === 'taskTag' && o.kind === 'create') {
     const f = fields as { taskId?: string; tagId?: string };
-    if (f.taskId !== undefined && f.tagId !== undefined && o.id !== taskTagId(f.taskId, f.tagId)) {
+    if (f.taskId === undefined || f.tagId === undefined || o.id !== taskTagId(f.taskId, f.tagId)) {
       return fail("taskTag: id must equal '<taskId>:<tagId>'");
     }
   }

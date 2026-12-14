@@ -29,51 +29,55 @@ interface Word {
   used: boolean;
 }
 
-const WEEKDAYS: Record<string, number> = {
-  mon: 0,
-  monday: 0,
-  tue: 1,
-  tuesday: 1,
-  wed: 2,
-  wednesday: 2,
-  thu: 3,
-  thursday: 3,
-  fri: 4,
-  friday: 4,
-  sat: 5,
-  saturday: 5,
-  sun: 6,
-  sunday: 6,
-};
+const WEEKDAYS = new Map<string, number>(
+  Object.entries({
+    mon: 0,
+    monday: 0,
+    tue: 1,
+    tuesday: 1,
+    wed: 2,
+    wednesday: 2,
+    thu: 3,
+    thursday: 3,
+    fri: 4,
+    friday: 4,
+    sat: 5,
+    saturday: 5,
+    sun: 6,
+    sunday: 6,
+  }),
+);
 
-const MONTHS: Record<string, number> = {
-  jan: 1,
-  january: 1,
-  feb: 2,
-  february: 2,
-  mar: 3,
-  march: 3,
-  apr: 4,
-  april: 4,
-  may: 5,
-  jun: 6,
-  june: 6,
-  jul: 7,
-  july: 7,
-  aug: 8,
-  august: 8,
-  sep: 9,
-  sept: 9,
-  september: 9,
-  oct: 10,
-  october: 10,
-  nov: 11,
-  november: 11,
-  dec: 12,
-  december: 12,
-};
+const MONTHS = new Map<string, number>(
+  Object.entries({
+    jan: 1,
+    january: 1,
+    feb: 2,
+    february: 2,
+    mar: 3,
+    march: 3,
+    apr: 4,
+    april: 4,
+    may: 5,
+    jun: 6,
+    june: 6,
+    jul: 7,
+    july: 7,
+    aug: 8,
+    august: 8,
+    sep: 9,
+    sept: 9,
+    september: 9,
+    oct: 10,
+    october: 10,
+    nov: 11,
+    november: 11,
+    dec: 12,
+    december: 12,
+  }),
+);
 
-const TAG_RE = /^#([a-z0-9][a-z0-9_-]{0,39})$/i;
+const TAG_RE = /^#([a-z][a-z0-9_-]{0,39})$/i;
 const LIST_RE = /^\^([\p{L}\p{N}_-]+)$/u;
 const QUOTED_LIST_RE = /(^|\s)(\^"([^"\n]+)")/g;
 const ORDINAL_RE = /^(\d{1,2})(?:st|nd|rd|th)?$/;
@@ -166,12 +170,33 @@ function ampm(
   return { time: `${pad2(h24)}:${pad2(min)}`, count };
 }
 
-function parseTime(words: Word[], i: number): { time: HHMM; count: number } | null {
+/**
+ * `noon`/`midnight` only count after `at`, or as the last meaningful token. `deep` is false while
+ * checking "is the rest meta?", so that check never recurses into another bare noon check.
+ */
+function parseTime(words: Word[], i: number, deep = true): { time: HHMM; count: number } | null {
   const w = words[i];
   if (!w) return null;
   if (w.lower === 'at') {
+    const first = words[i + 1];
+    if (!first || first.used) return null;
     const inner = parseTimeCore(words, i + 1);
-    return inner ? { time: inner.time, count: inner.count + 1 } : null;
+    if (inner) {
+      // bare "at 5:30" (no am/pm) means evening for 1..7
+      if (inner.count === 1 && CLOCK_RE.test(first.lower)) {
+        const [h, m] = inner.time.split(':').map(Number) as [number, number];
+        if (h >= 1 && h <= 7) return { time: `${pad2(h + 12)}:${pad2(m)}`, count: 2 };
+      }
+      return { time: inner.time, count: inner.count + 1 };
+    }
+    if (/^\d{1,2}$/.test(first.lower)) {
+      const h = Number(first.lower);
+      if (h >= 1 && h <= 23) return { time: `${pad2(h <= 7 ? h + 12 : h)}:00`, count: 2 };
+    }
+    return null;
+  }
+  if (w.lower === 'noon' || w.lower === 'midnight') {
+    if (!deep || !restIsMeta(words, i + 1)) return null;
   }
   return parseTimeCore(words, i);
 }
@@ -194,17 +219,24 @@ function parseDate(
 
   const weekdayDate = (idx: number) => addDays(today, (idx - weekdayMon0(today) + 7) % 7);
   if ((lower === 'on' || lower === 'by' || lower === 'due') && free(next)) {
-    const pwd = WEEKDAYS[next.lower];
+    const pwd = WEEKDAYS.get(next.lower);
     if (pwd !== undefined) return { date: weekdayDate(pwd), count: 2 };
+    if (
+      MONTHS.has(next.lower) ||
+      (ORDINAL_RE.test(next.lower) && MONTHS.has(words[i + 2]?.lower ?? ''))
+    ) {
+      const inner = parseDate(words, i + 1, today);
+      if (inner) return { date: inner.date, count: inner.count + 1 };
+    }
   }
-  const wd = WEEKDAYS[lower];
-  // 3-letter forms collide with words ("sun cream", "wed"): they only count as a
-  // date when nothing but tags/list/time/repeat follows.
-  if (wd !== undefined && (lower.length > 3 || restIsMeta(words, i + 1))) {
+  const wd = WEEKDAYS.get(lower);
+  // Weekday names collide with words ("sun cream", "Black Friday"): they only count as a
+  // date when nothing but tags/list/time/repeat follows (or after on/by/due/next).
+  if (wd !== undefined && restIsMeta(words, i + 1)) {
     return { date: addDays(today, (wd - weekdayMon0(today) + 7) % 7), count: 1 };
   }
   if (lower === 'next' && free(next)) {
-    const nwd = WEEKDAYS[next.lower];
+    const nwd = WEEKDAYS.get(next.lower);
     if (nwd !== undefined) return { date: addDays(startOfWeekMon(today), 7 + nwd), count: 2 };
     return null;
   }
@@ -219,7 +251,7 @@ function parseDate(
     return null;
   }
 
-  const month = MONTHS[lower];
+  const month = MONTHS.get(lower);
   if (month !== undefined && free(next)) {
     const dm = ORDINAL_RE.exec(next.lower);
     if (dm) {
@@ -229,8 +261,8 @@ function parseDate(
     return null;
   }
   const lead = ORDINAL_RE.exec(lower);
-  if (lead && free(next) && MONTHS[next.lower] !== undefined) {
-    const date = monthDayDate(MONTHS[next.lower] as number, Number(lead[1]), today);
+  if (lead && free(next) && MONTHS.get(next.lower) !== undefined) {
+    const date = monthDayDate(MONTHS.get(next.lower) as number, Number(lead[1]), today);
     if (date) return { date, count: 2 };
     return null;
   }
@@ -258,7 +290,7 @@ function restIsMeta(words: Word[], from: number): boolean {
     const w = words[j] as Word;
     if (w.used) continue;
     if (TAG_RE.test(w.core) || LIST_RE.test(w.core)) continue;
-    const t = parseTime(words, j);
+    const t = parseTime(words, j, false);
     if (t) {
       j += t.count - 1;
       continue;
@@ -273,16 +305,39 @@ function restIsMeta(words: Word[], from: number): boolean {
   return true;
 }
 
-function parseRepeat(words: Word[], i: number): { rule: RepeatRule; count: number } | null {
+/** "on the 14th" / "on 14th" starting at words[j] (which must be `on`). Returns the day and the next word index. */
+function parseOnDay(words: Word[], j: number): { day: number; next: number } | null {
+  const on = words[j];
+  if (!on || on.used || on.lower !== 'on') return null;
+  let k = j + 1;
+  const the = words[k];
+  if (the && !the.used && the.lower === 'the') k++;
+  const dayWord = words[k];
+  const dm = dayWord && !dayWord.used ? /^(\d{1,2})(?:st|nd|rd|th)$/.exec(dayWord.lower) : null;
+  if (!dm) return null;
+  const day = Number(dm[1]);
+  return day >= 1 && day <= 31 ? { day, next: k + 1 } : null;
+}
+
+function parseRepeat(
+  words: Word[],
+  i: number,
+): { rule: RepeatRule; count: number; weekday?: number } | null {
   const w = words[i];
   if (!w) return null;
   if (w.lower === 'daily') return { rule: { kind: 'days', every: 1 }, count: 1 };
   if (w.lower === 'weekly') return { rule: { kind: 'weeks', every: 1 }, count: 1 };
-  if (w.lower === 'monthly') return { rule: { kind: 'months', every: 1 }, count: 1 };
+  if (w.lower === 'monthly') {
+    const od = parseOnDay(words, i + 1);
+    if (od) return { rule: { kind: 'monthlyOn', day: od.day }, count: od.next - i };
+    return { rule: { kind: 'months', every: 1 }, count: 1 };
+  }
   if (w.lower !== 'every') return null;
 
   const a = words[i + 1];
   if (!a || a.used) return null;
+  const wd = WEEKDAYS.get(a.lower);
+  if (wd !== undefined) return { rule: { kind: 'weeks', every: 1 }, count: 2, weekday: wd };
   let every = 1;
   let unitWord = a;
   let count = 2;
@@ -307,19 +362,8 @@ function parseRepeat(words: Word[], i: number): { rule: RepeatRule; count: numbe
 
   if (kind === 'months' && count === 2) {
     // "every month on the 14th"
-    let j = i + 2;
-    const on = words[j];
-    if (on && !on.used && on.lower === 'on') {
-      j++;
-      const the = words[j];
-      if (the && !the.used && the.lower === 'the') j++;
-      const dayWord = words[j];
-      const dm = dayWord && !dayWord.used ? /^(\d{1,2})(?:st|nd|rd|th)$/.exec(dayWord.lower) : null;
-      if (dm) {
-        const day = Number(dm[1]);
-        if (day >= 1 && day <= 31) return { rule: { kind: 'monthlyOn', day }, count: j - i + 1 };
-      }
-    }
+    const od = parseOnDay(words, i + 2);
+    if (od) return { rule: { kind: 'monthlyOn', day: od.day }, count: od.next - i };
   }
   return { rule: { kind, every }, count };
 }
@@ -358,6 +402,7 @@ function parse(input: string, today: ISODate, now: HHMM | undefined): QuickAddRe
   let dueDate: ISODate | null = null;
   let dueTime: HHMM | null = null;
   let repeat: RepeatRule | null = null;
+  let repeatWeekday: number | null = null;
 
   // Quoted multi-word lists first.
   QUOTED_LIST_RE.lastIndex = 0;
@@ -404,6 +449,7 @@ function parse(input: string, today: ISODate, now: HHMM | undefined): QuickAddRe
       const r = parseRepeat(words, i);
       if (r) {
         repeat = r.rule;
+        repeatWeekday = r.weekday ?? null;
         take(i, r.count, 'repeat');
         i += r.count - 1;
         continue;
@@ -432,8 +478,16 @@ function parse(input: string, today: ISODate, now: HHMM | undefined): QuickAddRe
   const listName =
     listCands.length > 0 ? listCands.reduce((a, b) => (b.start > a.start ? b : a)).name : null;
 
+  // "every monday" with no explicit date: first such weekday on or after today.
+  if (repeatWeekday !== null && dueDate === null) {
+    dueDate = addDays(today, (repeatWeekday - weekdayMon0(today) + 7) % 7);
+  }
   if (dueTime !== null && dueDate === null) {
     dueDate = dueTime > (now ?? nowHHMM()) ? today : addDays(today, 1);
+  }
+
+  if (repeat && repeat.kind === 'months' && dueDate) {
+    repeat = { ...repeat, anchorDay: parseISODate(dueDate).d };
   }
 
   const title = words

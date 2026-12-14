@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "test:tz": "for tz in America/New_York Asia/Kolkata Pacific/Auckland UTC; do TZ=$tz vitest run --root . --dir src isoDate hlc; done"
+    "test:tz": "for tz in America/New_York Asia/Kolkata Pacific/Auckland UTC; do echo \"== TZ=$tz\"; TZ=$tz vitest run --root . || exit 1; done"
   },
   "dependencies": {
     "zod": "^4.6.7"

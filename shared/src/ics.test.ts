@@ -200,3 +200,11 @@ describe('parses with ical.js', () => {
     expect(String(e1.component.getFirstPropertyValue('dtstamp'))).toBe('2026-12-14T08:30:15Z');
   });
 });
+
+describe('escapeText control characters', () => {
+  it('strips C0 controls (except newline) and DEL', () => {
+    expect(escapeText('a\u0000b\u0007c\u001Bd\u007Fe')).toBe('abcde');
+    expect(escapeText('x\ry\nz')).toBe('x\\ny\\nz');
+    expect(escapeText('a\u000Bb\u000Cc')).toBe('abc');
+  });
+});
