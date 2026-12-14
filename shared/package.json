@@ -10,6 +10,10 @@
     }
   },
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b",
+    "test:tz": "for tz in America/New_York Asia/Kolkata Pacific/Auckland UTC; do TZ=$tz vitest run --root . --dir src isoDate hlc; done"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }
