@@ -4,3 +4,6 @@ export * from './id';
 export * from './isoDate';
 export * from './ops';
 export * from './repeat';
+export * from './dates';
+export * from './filter';
+export * from './quickAdd';
