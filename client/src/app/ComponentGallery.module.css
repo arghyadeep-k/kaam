@@ -1,0 +1,99 @@
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.demo {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.label {
+  font-size: 11px;
+  color: var(--muted);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.wide {
+  width: 340px;
+  max-width: 100%;
+}
+.nav {
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.card {
+  width: 340px;
+  max-width: 100%;
+}
+.cardRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 14px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.checkBg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--accent);
+}
+.tabbar {
+  position: relative;
+  width: 390px;
+  height: 84px;
+  transform: translateZ(0); /* contains the fixed TabBar */
+}

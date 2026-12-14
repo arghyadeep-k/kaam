@@ -1,0 +1,90 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.root:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.xs {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.sm {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.toolbar {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.md {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.lg {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+.link {
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.xl {
+  height: 52px;
+  padding: 0 18px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+
+.primary {
+  background: var(--accent);
+  color: var(--white);
+  border-color: var(--accent);
+}
+.outline {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--strong);
+}
+.outlineSoft {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border);
+}
+.ghost {
+  background: transparent;
+  color: var(--text2);
+  border-color: transparent;
+  font-weight: 500;
+}
+.linkAccent {
+  background: transparent;
+  color: var(--accent-link);
+  border: 0;
+}
+.dangerText {
+  background: transparent;
+  color: var(--danger);
+  border: 0;
+}

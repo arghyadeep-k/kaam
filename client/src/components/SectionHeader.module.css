@@ -1,0 +1,34 @@
+.root {
+  display: flex;
+  align-items: baseline;
+}
+.title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.desktop {
+  gap: 10px;
+  padding: 6px 4px 8px;
+}
+.phone {
+  justify-content: space-between;
+  padding: 0 4px 8px;
+}
+.sidebar {
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+}
+.sidebar .title {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}

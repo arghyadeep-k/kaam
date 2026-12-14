@@ -1,0 +1,11 @@
+.root {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.desktop {
+  border-radius: 12px;
+}
+.phone {
+  border-radius: var(--radius-card-phone);
+}

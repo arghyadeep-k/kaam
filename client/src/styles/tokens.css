@@ -1,0 +1,109 @@
+:root {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --raised: var(--surface);
+  --ink: #15171c;
+  --on-ink: var(--surface);
+  --muted: #5b6270;
+  --text2: #3a3f4a;
+  --border: #e3e5ea;
+  --divider: #edeef2;
+  --check: #8a909c;
+  --done-dot: #b4b9c4;
+  --pill: #f1f2f5;
+  --seg: #e7e9ee;
+  --input: #f7f8fa;
+  --strong: #d5d8df;
+  --sel: #eef1fd;
+  --cal-pill: #f1f3fa;
+  --out: #fafafb;
+  --weekend: #fcfcfd;
+  --today-ring: #c9d2f7;
+  --ok: #15803d;
+  --accent: #2f4fd8;
+  --accent-text: #1f37a8;
+  --accent-link: var(--accent);
+  --danger: #b91c1c;
+  color-scheme: light;
+
+  --white: #ffffff;
+
+  /* Typography */
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', sans-serif;
+
+  /* Radii */
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius-md: 9px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-card-phone: 14px;
+  --radius-fab: 18px;
+  --radius-pill: 999px;
+
+  /* Shadows */
+  --shadow-raised: 0 1px 2px rgba(21, 23, 28, 0.08);
+  --shadow-knob: 0 1px 3px rgba(21, 23, 28, 0.25);
+  --shadow-fab: 0 8px 20px rgba(47, 79, 216, 0.32);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0f1115;
+    --surface: #181b21;
+    --raised: #353b47;
+    --ink: #e8eaee;
+    --on-ink: #15171c;
+    --muted: #9aa1ae;
+    --text2: #c3c8d1;
+    --border: #2a2e36;
+    --divider: #23272e;
+    --check: #7a818e;
+    --done-dot: #4a505c;
+    --pill: #23272f;
+    --seg: #262a32;
+    --input: #12151a;
+    --strong: #3a3f4a;
+    --sel: #1f2747;
+    --cal-pill: #222838;
+    --out: #14171c;
+    --weekend: #1b1e24;
+    --today-ring: #3a4785;
+    --ok: #22c55e;
+    --accent: #3d5ce6;
+    --accent-text: #9db0ff;
+    --accent-link: #9db0ff;
+    --danger: #f87171;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0f1115;
+  --surface: #181b21;
+  --raised: #353b47;
+  --ink: #e8eaee;
+  --on-ink: #15171c;
+  --muted: #9aa1ae;
+  --text2: #c3c8d1;
+  --border: #2a2e36;
+  --divider: #23272e;
+  --check: #7a818e;
+  --done-dot: #4a505c;
+  --pill: #23272f;
+  --seg: #262a32;
+  --input: #12151a;
+  --strong: #3a3f4a;
+  --sel: #1f2747;
+  --cal-pill: #222838;
+  --out: #14171c;
+  --weekend: #1b1e24;
+  --today-ring: #3a4785;
+  --ok: #22c55e;
+  --accent: #3d5ce6;
+  --accent-text: #9db0ff;
+  --accent-link: #9db0ff;
+  --danger: #f87171;
+  color-scheme: dark;
+}

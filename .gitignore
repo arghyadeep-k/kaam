@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-types
+*.tsbuildinfo
+.DS_Store
+coverage
+playwright-report
+test-results
+*.db
+*.db-*
+.env
+.env.local

@@ -1,0 +1,59 @@
+.track {
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  background: var(--seg);
+}
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--text2);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.active {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-raised);
+}
+.desktop {
+  border-radius: 10px;
+}
+.desktop .item {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.mini {
+  border-radius: 9px;
+}
+.mini .item {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.phone,
+.phoneLg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-radius: 12px;
+}
+.phone .item,
+.phoneLg .item {
+  border-radius: 9px;
+  font-size: 14px;
+}
+.phone .item {
+  height: 36px;
+}
+.phoneLg .item {
+  height: 38px;
+}

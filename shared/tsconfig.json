@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "node_modules/.cache/kaam-shared",
+    "tsBuildInfoFile": "node_modules/.cache/kaam-shared/.tsbuildinfo",
+    "emitDeclarationOnly": true,
+    "types": []
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,43 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+.s28 {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.s32 {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.s36 {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+.s44 {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.muted {
+  color: var(--muted);
+}
+.text2 {
+  color: var(--text2);
+}
+.ink {
+  color: var(--ink);
+}
+.bordered {
+  border-color: var(--border);
+  background: var(--surface);
+}

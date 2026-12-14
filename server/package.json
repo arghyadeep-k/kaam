@@ -1,0 +1,21 @@
+{
+  "name": "@kaam/server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@kaam/shared": "*",
+    "@hono/node-server": "^2.1.11",
+    "hono": "^5.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.16"
+  }
+}

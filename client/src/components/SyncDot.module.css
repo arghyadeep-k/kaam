@@ -1,0 +1,35 @@
+.root {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+}
+.synced {
+  background: var(--ok);
+}
+.syncing {
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.offline {
+  background: var(--check);
+}
+.error,
+.signedOut {
+  background: var(--danger);
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .syncing {
+    animation: none;
+  }
+}

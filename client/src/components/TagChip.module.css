@@ -1,0 +1,42 @@
+.root {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 500;
+  cursor: pointer;
+}
+.on {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+}
+.sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.sm .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+}
+.md {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.lg {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+}

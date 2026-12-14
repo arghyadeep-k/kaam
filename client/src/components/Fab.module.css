@@ -1,0 +1,13 @@
+.root {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-fab);
+  background: var(--accent);
+  color: var(--white);
+  box-shadow: var(--shadow-fab);
+  cursor: pointer;
+}
