@@ -1,3 +1,4 @@
+import { normalizeTagName } from './builtins';
 import { addDays, daysInMonth, parseISODate, startOfWeekMon, weekdayMon0 } from './isoDate';
 import type { HHMM, ISODate, RepeatRule } from './types';
 
@@ -434,7 +435,7 @@ function parse(input: string, today: ISODate, now: HHMM | undefined): QuickAddRe
 
     const tag = TAG_RE.exec(w.core);
     if (tag) {
-      const name = (tag[1] as string).toLowerCase();
+      const name = normalizeTagName(tag[1] as string);
       if (!tagNames.includes(name)) tagNames.push(name);
       take(i, 1, 'tag');
       continue;

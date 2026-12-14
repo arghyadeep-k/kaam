@@ -5,7 +5,11 @@ import { openDb } from './db';
 
 const config = loadConfig();
 const db = openDb(config.dbPath);
-const { app } = createServer({ db, config });
+const { app, maintain } = createServer({ db, config });
+
+// One hourly timer prunes expired session revocations and applied_ops past retention.
+const maintenance = setInterval(maintain, 60 * 60 * 1000);
+maintenance.unref();
 
 if (!config.password) {
   console.warn(
@@ -21,6 +25,7 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: config.hos
 });
 
 function shutdown(): void {
+  clearInterval(maintenance);
   server.close(() => {
     db.close();
     process.exit(0);

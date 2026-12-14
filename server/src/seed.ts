@@ -2,7 +2,8 @@ import {
   addDays,
   createClock,
   diffDays,
-  makeOp,
+  INBOX_LIST_ID,
+  localInstant,
   taskTagId,
   todayISO,
   ulid,
@@ -10,7 +11,7 @@ import {
   type ISODate,
   type RepeatRule,
 } from '@kaam/shared';
-import type { Store } from './store';
+import { createOp, SEED_DEVICE, type Store } from './store';
 
 /** The design's "today" is Dec 14 (2026); every day below is an offset from it. */
 const DESIGN_TODAY = '2026-12-14';
@@ -199,7 +200,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** Local-time noon (or 09:00) of a date as an ISO instant. */
 function instant(date: ISODate, hour = 9): string {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  return new Date(y, m - 1, d, hour, 0, 0).toISOString();
+  return localInstant(new Date(y, m - 1, d, hour, 0, 0));
 }
 
 /** Create the design's sample lists, tags and tasks. Goes through applyOps, so it syncs normally. */
@@ -213,7 +214,7 @@ export function seed(store: Store): void {
     return diffDays(iso, DESIGN_TODAY);
   };
 
-  const clock = createClock('seed', { wallNow: () => now.getTime() });
+  const clock = createClock(SEED_DEVICE, { wallNow: () => now.getTime() });
   clock.receive(store.clock.now());
 
   const listIds = new Map<string, string>();
@@ -221,14 +222,14 @@ export function seed(store: Store): void {
   const ops: AnyOp[] = [];
 
   LISTS.forEach((name, sort) => {
-    const id = ulid();
+    const id = name === 'Inbox' ? INBOX_LIST_ID : ulid();
     listIds.set(name, id);
-    ops.push(makeOp(clock, 'list', id, 'create', { name, sort, createdAt: now.toISOString() }));
+    ops.push(createOp(clock, 'list', id, { name, sort, createdAt: localInstant(now) }));
   });
   for (const [name, color] of Object.entries(TAGS)) {
     const id = ulid();
     tagIds.set(name, id);
-    ops.push(makeOp(clock, 'tag', id, 'create', { name, color }));
+    ops.push(createOp(clock, 'tag', id, { name, color }));
   }
 
   for (const t of TASKS) {
@@ -238,7 +239,7 @@ export function seed(store: Store): void {
       ? addDays(today, createdOffset(t.created))
       : addDays(due ?? today, -7);
     ops.push(
-      makeOp(clock, 'task', id, 'create', {
+      createOp(clock, 'task', id, {
         title: t.title,
         listId: listIds.get(t.list) as string,
         dueDate: due,
@@ -247,21 +248,20 @@ export function seed(store: Store): void {
         reminder: t.reminder ? `${today}${t.reminder}` : null,
         notes: t.notes ?? '',
         done: t.done ?? false,
-        doneAt: t.done ? (t.n === 3 ? now.toISOString() : instant(due as ISODate, 12)) : null,
+        doneAt: t.done ? (t.n === 3 ? localInstant(now) : instant(due as ISODate, 12)) : null,
         createdAt: instant(createdDate),
-        repeatOf: null,
       }),
     );
     for (const tag of t.tags) {
       const tagId = tagIds.get(tag) as string;
-      ops.push(makeOp(clock, 'taskTag', taskTagId(id, tagId), 'create', { taskId: id, tagId }));
+      ops.push(createOp(clock, 'taskTag', taskTagId(id, tagId), { taskId: id, tagId }));
     }
     (t.subtasks ?? []).forEach(([title, done], sort) => {
-      ops.push(makeOp(clock, 'subtask', ulid(), 'create', { taskId: id, title, done, sort }));
+      ops.push(createOp(clock, 'subtask', ulid(), { taskId: id, title, done, sort }));
     });
   }
 
-  const res = store.applyOps(ops);
+  const res = store.applyOps(ops, { internal: true });
   if (res.rejected.length) {
     throw new Error(`seed rejected: ${res.rejected[0]?.reason}`);
   }

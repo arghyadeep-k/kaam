@@ -1,11 +1,18 @@
 import { getConnInfo } from '@hono/node-server/conninfo';
-import { buildICS, type PushResponse } from '@kaam/shared';
+import {
+  buildICS,
+  DEFAULT_FILTER,
+  matchesFilter,
+  normalizeTagName,
+  todayISO,
+  type PushResponse,
+} from '@kaam/shared';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { RateLimiter, safeEqual, Sessions } from './auth';
 import { VERSION, type Config } from './config';
-import { crudRoutes, liveTasks, taskViews } from './crud';
+import { crudRoutes, loadViews } from './crud';
 import type { Db } from './db';
 import { body, HttpError } from './http';
 import { seedIfEmpty } from './seed';
@@ -25,6 +32,8 @@ export interface AppOptions {
 export interface Server {
   app: Hono;
   store: Store;
+  /** Prune expired rows; index.ts calls this on a timer. */
+  maintain: () => void;
 }
 
 function clientIp(c: Context, trustProxy: boolean): string {
@@ -42,9 +51,20 @@ function clientIp(c: Context, trustProxy: boolean): string {
 export function createServer({ db, config, now = () => new Date() }: AppOptions): Server {
   const store = new Store(db, now);
   if (config.seed) seedIfEmpty(store);
+  store.ensureInbox();
+  store.prune();
 
   const sessions = config.password
-    ? new Sessions(store.sessionSecret, config.password, () => now().getTime())
+    ? new Sessions(
+        store.sessionSecret,
+        config.password,
+        () => now().getTime(),
+        {
+          isRevoked: (sid) => store.isSessionRevoked(sid),
+          revoke: (s, e) => store.revokeSession(s, e),
+        },
+        config.trustProxy,
+      )
     : null;
   const loginLimiter = new RateLimiter(LOGIN_MAX, LOGIN_WINDOW_MS, () => now().getTime());
 
@@ -77,18 +97,23 @@ export function createServer({ db, config, now = () => new Date() }: AppOptions)
     if (!sessions || !config.password) {
       return c.json({ ok: true, authRequired: false, authenticated: true });
     }
-    if (!loginLimiter.allow(clientIp(c, config.trustProxy))) {
+    const ip = clientIp(c, config.trustProxy);
+    if (loginLimiter.blocked(ip)) {
       c.header('Retry-After', String(LOGIN_WINDOW_MS / 1000));
       throw new HttpError(429, 'too many login attempts; try again later');
     }
     const { password } = await body(c, z.strictObject({ password: z.string() }));
-    if (!safeEqual(password, config.password)) throw new HttpError(401, 'wrong password');
+    if (!safeEqual(password, config.password)) {
+      loginLimiter.recordFailure(ip);
+      throw new HttpError(401, 'wrong password');
+    }
+    loginLimiter.reset(ip);
     sessions.setCookie(c);
     return c.json({ ok: true, authRequired: true, authenticated: true });
   });
 
   app.post('/api/auth/logout', (c) => {
-    sessions?.clearCookie(c);
+    sessions?.logout(c);
     return c.json({ ok: true });
   });
 
@@ -143,28 +168,35 @@ export function createServer({ db, config, now = () => new Date() }: AppOptions)
     const token = c.req.query('token') ?? '';
     if (!token || !safeEqual(token, store.feedToken)) return c.json({ error: 'not found' }, 404);
 
-    const wanted = (c.req.query('tags') ?? '')
-      .split(',')
-      .map((t) => t.trim().replace(/^#/, '').toLowerCase())
-      .filter(Boolean);
-    const all = c.req.query('mode') === 'all';
-    const views = taskViews(store, liveTasks(store)).filter((t) => {
-      if (wanted.length === 0) return true;
-      return all ? wanted.every((w) => t.tags.includes(w)) : wanted.some((w) => t.tags.includes(w));
-    });
+    const wanted = [
+      ...new Set((c.req.query('tags') ?? '').split(',').map(normalizeTagName).filter(Boolean)),
+    ];
+    const mode = c.req.query('mode') === 'all' ? 'all' : 'any';
+    const all = loadViews(store);
+    const byName = new Map(store.live('tag').map((t) => [t.name, t.id]));
+    const tagIds = wanted.flatMap((w) => byName.get(w) ?? []);
+    // An unknown tag can never match in 'all' mode; with no known tags at all nothing matches.
+    const impossible =
+      wanted.length > 0 &&
+      (tagIds.length === 0 || (mode === 'all' && tagIds.length < wanted.length));
+    const filter = { ...DEFAULT_FILTER, tagIds, mode, showDone: true } as const;
+    const today = todayISO(now());
+    const views = impossible
+      ? []
+      : all.filter((v) => v.task.title !== '' && matchesFilter(v, filter, today));
     const ics = buildICS(
-      views.map((t) => ({
-        id: t.id,
-        title: t.title,
-        dueDate: t.dueDate,
-        dueTime: t.dueTime,
-        done: t.done,
-        doneAt: t.doneAt,
-        notes: t.notes,
-        listName: t.list,
-        tagNames: t.tags,
-        updatedAt: t.updatedAt,
-        createdAt: t.createdAt,
+      views.map((v) => ({
+        id: v.task.id,
+        title: v.task.title,
+        dueDate: v.task.dueDate,
+        dueTime: v.task.dueTime,
+        done: v.task.done,
+        doneAt: v.task.doneAt,
+        notes: v.task.notes,
+        listName: v.list?.name ?? '',
+        tagNames: v.tags.map((t) => t.name),
+        updatedAt: v.task.updatedAt,
+        createdAt: v.task.createdAt,
       })),
       { now: now() },
     );
@@ -177,7 +209,7 @@ export function createServer({ db, config, now = () => new Date() }: AppOptions)
   // ---------- static client (production), registered last ----------
   mountStatic(app, config.staticDir);
 
-  return { app, store };
+  return { app, store, maintain: () => store.prune() };
 }
 
 export function createApp(opts: AppOptions): Hono {

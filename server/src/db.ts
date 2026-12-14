@@ -30,6 +30,16 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `,
   },
+  {
+    version: 2,
+    sql: `
+      CREATE TABLE revoked_sessions (
+        sid TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX revoked_sessions_exp ON revoked_sessions(expires_at);
+    `,
+  },
 ];
 
 export function migrate(db: Db): number {

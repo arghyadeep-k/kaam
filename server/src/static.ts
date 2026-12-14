@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Hono } from 'hono';
 
 const MIME: Record<string, string> = {
@@ -71,10 +71,21 @@ export function securityHeaders(csp?: string): Record<string, string> {
   return h;
 }
 
+/** The real path of an existing regular file, else null. */
+function realFile(file: string): string | null {
+  try {
+    const real = realpathSync(file);
+    return statSync(real).isFile() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Serve `dir` with an SPA fallback. No-op when the directory does not exist. */
 export function mountStatic(app: Hono, dir: string | null): boolean {
   if (!dir || !existsSync(dir) || !statSync(dir).isDirectory()) return false;
   const root = resolve(dir);
+  const realRoot = realpathSync(root);
   const indexPath = join(root, 'index.html');
   const indexHtml = existsSync(indexPath) ? readFileSync(indexPath) : null;
   const csp = indexHtml ? buildCsp(indexHtml.toString('utf8')) : undefined;
@@ -101,22 +112,30 @@ export function mountStatic(app: Hono, dir: string | null): boolean {
     const rel = path.replace(/^\/+/, '');
     if (rel !== '' && rel !== 'index.html') {
       const file = resolve(root, rel);
+      const real = realFile(file);
+      // Classify by where the file really is (after decoding, normalising and symlinks), never by
+      // the request text: "/assets/..%2findex.html" is index.html, not an immutable asset.
+      const within = real ? relative(realRoot, real).split(sep).join('/') : null;
       if (
-        (file === root || file.startsWith(root + sep)) &&
-        existsSync(file) &&
-        statSync(file).isFile()
+        real &&
+        within !== null &&
+        within !== '' &&
+        !within.startsWith('..') &&
+        !isAbsolute(within)
       ) {
-        const ext = extname(file).toLowerCase();
-        const cache = NO_CACHE_FILES.has(rel)
-          ? 'no-cache'
-          : rel.startsWith('assets/')
-            ? 'public, max-age=31536000, immutable'
-            : 'public, max-age=3600';
-        return new Response(readFileSync(file), {
+        const ext = extname(real).toLowerCase();
+        const isHtml = ext === '.html' || ext === '.htm';
+        const cache =
+          isHtml || NO_CACHE_FILES.has(within)
+            ? 'no-cache'
+            : within.startsWith('assets/')
+              ? 'public, max-age=31536000, immutable'
+              : 'public, max-age=3600';
+        return new Response(readFileSync(real), {
           headers: {
             'Content-Type': MIME[ext] ?? 'application/octet-stream',
             'Cache-Control': cache,
-            ...securityHeaders(),
+            ...securityHeaders(isHtml ? csp : undefined),
           },
         });
       }

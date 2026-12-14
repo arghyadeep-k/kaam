@@ -99,6 +99,12 @@ export interface PushResponse {
 }
 export interface PullResponse {
   cursor: number;
+  /** Random id created once per server database; a change means a different database. */
+  instanceId: string;
+  /** The client's cursor is ahead of the server (database restored): do a full resync. */
+  reset?: boolean;
+  /** More rows remain after `cursor`; pull again from it. */
+  more?: boolean;
   changes: { [E in EntityName]: EntityMap[E][] };
 }
 export type SyncState = 'synced' | 'syncing' | 'offline' | 'error' | 'signedOut';

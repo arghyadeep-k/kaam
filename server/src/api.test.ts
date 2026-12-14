@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { TAG_PALETTE, type Task } from '@kaam/shared';
+import { INBOX_LIST_ID, localInstant, TAG_PALETTE, type Task } from '@kaam/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createServer } from './app';
 import { openDb } from './db';
@@ -44,14 +44,14 @@ describe('CRUD', () => {
     expect(tags.find((x) => x.name === 'home')?.color).toBe(TAG_PALETTE[0]);
     expect(tags.find((x) => x.name === 'errands')?.color).toBe(TAG_PALETTE[1]);
     const lists = (await (await app.request('/api/lists')).json()) as { name: string }[];
-    expect(lists.map((l) => l.name)).toEqual(['Personal']);
+    expect(lists.map((l) => l.name)).toEqual(['Inbox', 'Personal']);
 
     // Second task reuses the existing list and tag, and takes the next colour for a new tag.
     await app.request(
       '/api/tasks',
       json({ title: 'B', list: 'personal', tags: ['home', 'bills'] }),
     );
-    expect(((await (await app.request('/api/lists')).json()) as unknown[]).length).toBe(1);
+    expect(((await (await app.request('/api/lists')).json()) as unknown[]).length).toBe(2);
     const tags2 = (await (await app.request('/api/tags')).json()) as {
       name: string;
       color: string;
@@ -139,8 +139,10 @@ describe('CRUD', () => {
 
   it('returns {error} for validation failures and applies nothing', async () => {
     const { app, store } = makeServer();
+    const before = store.seq;
     for (const body of [
       { title: '' },
+      { title: '   ' },
       { nope: 1, title: 'x' },
       { title: 'x', dueDate: '2026-13-45' },
       { title: 'x', tags: ['Bad Tag!'] },
@@ -149,7 +151,7 @@ describe('CRUD', () => {
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: expect.any(String) });
     }
-    expect(store.seq).toBe(0);
+    expect(store.seq).toBe(before);
   });
 
   it('manages lists, tags and smart lists', async () => {
@@ -161,7 +163,7 @@ describe('CRUD', () => {
     const lp = await app.request(`/api/lists/${l.id}`, patch({ name: 'Chores' }));
     expect(await lp.json()).toMatchObject({ name: 'Chores' });
     expect((await app.request(`/api/lists/${l.id}`, { method: 'DELETE' })).status).toBe(200);
-    expect(((await (await app.request('/api/lists')).json()) as unknown[]).length).toBe(0);
+    expect(((await (await app.request('/api/lists')).json()) as unknown[]).length).toBe(1);
 
     const tg = (await (await app.request('/api/tags', json({ name: '#Work' }))).json()) as {
       id: string;
@@ -188,6 +190,86 @@ describe('CRUD', () => {
     expect(((await (await app.request('/api/smart-lists')).json()) as unknown[]).length).toBe(1);
     expect((await app.request(`/api/smart-lists/${sl.id}`, { method: 'DELETE' })).status).toBe(200);
     expect((await app.request('/api/smart-lists/nope', { method: 'DELETE' })).status).toBe(404);
+  });
+
+  it('rejects blank names, and renames onto an existing name with 409', async () => {
+    const { app } = makeServer();
+    for (const [path, body] of [
+      ['/api/tasks', { title: '  \t ' }],
+      ['/api/lists', { name: ' ' }],
+      ['/api/tags', { name: ' ' }],
+      ['/api/tags', { name: '#' }],
+      ['/api/smart-lists', { name: ' ' }],
+    ] as const) {
+      expect((await app.request(path, json(body))).status, path).toBe(400);
+    }
+    const t = (await (await app.request('/api/tasks', json({ title: 'T' }))).json()) as {
+      id: string;
+    };
+    expect((await app.request(`/api/tasks/${t.id}`, patch({ title: '  ' }))).status).toBe(400);
+    expect((await app.request(`/api/tasks/${t.id}`, patch({ list: ' ' }))).status).toBe(400);
+
+    const a = (await (await app.request('/api/lists', json({ name: 'Alpha' }))).json()) as {
+      id: string;
+    };
+    await app.request('/api/lists', json({ name: 'Beta' }));
+    expect((await app.request(`/api/lists/${a.id}`, patch({ name: 'BETA' }))).status).toBe(409);
+    expect((await app.request(`/api/lists/${a.id}`, patch({ name: 'ALPHA' }))).status).toBe(200);
+    const g = (await (await app.request('/api/tags', json({ name: 'one' }))).json()) as {
+      id: string;
+    };
+    await app.request('/api/tags', json({ name: 'two' }));
+    expect((await app.request(`/api/tags/${g.id}`, patch({ name: '#Two' }))).status).toBe(409);
+    expect((await app.request(`/api/tags/${g.id}`, patch({ name: '#One' }))).status).toBe(200);
+  });
+
+  it('merges smart-list filter patches instead of replacing the filter', async () => {
+    const { app } = makeServer();
+    const sl = (await (
+      await app.request(
+        '/api/smart-lists',
+        json({ name: 'S', filter: { mode: 'all', due: 'week', search: 'x' } }),
+      )
+    ).json()) as { id: string };
+    const p = (await (
+      await app.request(`/api/smart-lists/${sl.id}`, patch({ filter: { showDone: true } }))
+    ).json()) as { filter: Record<string, unknown> };
+    expect(p.filter).toMatchObject({ mode: 'all', due: 'week', search: 'x', showDone: true });
+  });
+
+  it('protects the Inbox and moves tasks and smart-list filters when deleting a list', async () => {
+    const { app } = makeServer();
+    expect((await app.request(`/api/lists/${INBOX_LIST_ID}`, { method: 'DELETE' })).status).toBe(
+      409,
+    );
+    const t = (await (
+      await app.request('/api/tasks', json({ title: 'In work', list: 'Work' }))
+    ).json()) as { id: string; listId: string };
+    const keep = (await (
+      await app.request('/api/tasks', json({ title: 'Elsewhere', list: 'Home' }))
+    ).json()) as { id: string; listId: string };
+    const sl = (await (
+      await app.request(
+        '/api/smart-lists',
+        json({ name: 'S', filter: { listIds: [t.listId, keep.listId] } }),
+      )
+    ).json()) as { id: string };
+    expect((await app.request(`/api/lists/${t.listId}`, { method: 'DELETE' })).status).toBe(200);
+    const tasks = (await (await app.request('/api/tasks')).json()) as {
+      title: string;
+      listId: string;
+      list: string;
+    }[];
+    expect(tasks.find((x) => x.title === 'In work')).toMatchObject({
+      listId: INBOX_LIST_ID,
+      list: 'Inbox',
+    });
+    expect(tasks.find((x) => x.title === 'Elsewhere')?.listId).toBe(keep.listId);
+    const lists = (await (await app.request('/api/smart-lists')).json()) as {
+      id: string;
+      filter: { listIds: string[] };
+    }[];
+    expect(lists.find((x) => x.id === sl.id)?.filter.listIds).toEqual([keep.listId]);
   });
 
   it('CRUD writes are visible to sync pulls', async () => {
@@ -225,6 +307,7 @@ describe('seed', () => {
     const { app } = seeded();
     const p = await pull(app);
     expect(p.changes.list).toHaveLength(5);
+    expect(p.changes.list.find((l) => l.name === 'Inbox')?.id).toBe(INBOX_LIST_ID);
     expect(p.changes.list.map((l) => l.name)).toEqual([
       'Inbox',
       'Personal',
@@ -281,7 +364,7 @@ describe('seed', () => {
     expect(by('Review incident postmortem draft')).toMatchObject({
       done: true,
       dueTime: '14:30',
-      doneAt: FIXED_NOW().toISOString(),
+      doneAt: localInstant(FIXED_NOW()),
     });
     expect(by('Renew domain names')).toMatchObject({ done: true, dueDate: '2026-12-03' });
     expect(by('Quarterly access review').dueDate).toBe('2026-12-08');
@@ -303,7 +386,9 @@ describe('seed', () => {
     expect(seedIfEmpty(s.store)).toBe(false);
     createServer({ db: s.db, config: testConfig({ seed: true }), now: FIXED_NOW });
     expect(s.store.seq).toBe(before);
-    expect((await pull(makeServer({ seed: false }).app)).changes.task).toHaveLength(0);
+    const bare = await pull(makeServer({ seed: false }).app);
+    expect(bare.changes.task).toHaveLength(0);
+    expect(bare.changes.list.map((l) => l.id)).toEqual([INBOX_LIST_ID]); // Inbox even unseeded
   });
 });
 
@@ -404,6 +489,28 @@ describe('static hosting', () => {
     const res = await app.request('/..%2f..%2fetc%2fpasswd');
     expect(await res.text()).not.toContain('root:');
     expect((await app.request('/%E0%A4%A')).status).toBe(400);
+  });
+
+  it('classifies by the real file: traversal out of assets/ is not immutable and html gets the CSP', async () => {
+    for (const p of [
+      '/assets/..%2findex.html',
+      '/assets/../index.html',
+      '/assets/%2e%2e/index.html',
+    ]) {
+      const res = await app.request(p);
+      expect(res.status, p).toBe(200);
+      expect(res.headers.get('cache-control'), p).toBe('no-cache');
+      expect(res.headers.get('content-security-policy'), p).toContain("default-src 'self'");
+      expect(res.headers.get('x-content-type-options'), p).toBe('nosniff');
+    }
+    const real = await app.request('/assets/app-abc123.js');
+    expect(real.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect((await app.request('/assets/../sw.js')).headers.get('cache-control')).toBe('no-cache');
+    // An html file inside assets/ is served with the CSP and without immutable caching.
+    writeFileSync(join(dir, 'assets', 'page.html'), '<html></html>');
+    const h = await app.request('/assets/page.html');
+    expect(h.headers.get('cache-control')).toBe('no-cache');
+    expect(h.headers.get('content-security-policy')).toContain("default-src 'self'");
   });
 
   it('serves nothing when the directory is missing', async () => {

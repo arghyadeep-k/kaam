@@ -1,7 +1,18 @@
-import { nextOccurrenceOps, type Subtask, type Task } from '@kaam/shared';
+import {
+  ENTITY_NAMES,
+  INBOX_LIST_ID,
+  nextOccurrenceOps,
+  successorId,
+  validateOp,
+  type Subtask,
+  type Task,
+} from '@kaam/shared';
 import { describe, expect, it } from 'vitest';
+import { createServer } from './app';
 import { MIGRATIONS, migrate, openDb } from './db';
-import { Device, json, makeServer, pull, push, taskFields } from './testkit';
+import { PULL_PAGE_SIZE } from './store';
+import { seed } from './seed';
+import { Device, FIXED_NOW, json, makeServer, pull, push, taskFields, testConfig } from './testkit';
 
 const T0 = Date.UTC(2026, 11, 14, 12);
 
@@ -23,6 +34,7 @@ describe('migrations', () => {
       'smart_lists',
       'applied_ops',
       'meta',
+      'revoked_sessions',
       'migrations',
     ]) {
       expect(tables).toContain(t);
@@ -39,7 +51,8 @@ describe('migrations', () => {
 
   it('seeds meta: seq, session secret, feed token', () => {
     const s = makeServer();
-    expect(s.store.seq).toBe(0);
+    expect(s.store.seq).toBe(1); // the built-in Inbox
+    expect(s.store.instanceId).toMatch(/^[0-9a-f]{32}$/);
     expect(s.store.sessionSecret).toMatch(/^[0-9a-f]{64}$/);
     expect(s.store.feedToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
   });
@@ -47,7 +60,8 @@ describe('migrations', () => {
 
 describe('pull and push', () => {
   it('pulls with a cursor and includes tombstones', async () => {
-    const { app } = makeServer();
+    const { app, store } = makeServer();
+    const base = store.seq;
     const a = new Device('devA', T0);
     const r1 = await push(app, [
       a.op('list', 'list1', 'create', {
@@ -58,18 +72,18 @@ describe('pull and push', () => {
       a.op('task', 't1', 'create', taskFields({ title: 'one' })),
     ]);
     expect(r1.rejected).toEqual([]);
-    expect(r1.cursor).toBe(2);
+    expect(r1.cursor).toBe(base + 2);
     const full = await pull(app, 0);
-    expect(full.cursor).toBe(2);
-    expect(full.changes.list).toHaveLength(1);
+    expect(full.cursor).toBe(base + 2);
+    expect(full.changes.list).toHaveLength(2); // plus the Inbox
     expect(full.changes.task).toHaveLength(1);
 
-    expect((await pull(app, 2)).changes.task).toEqual([]);
+    expect((await pull(app, base + 2)).changes.task).toEqual([]);
 
     const r2 = await push(app, [a.op('task', 't1', 'delete')]);
-    expect(r2.cursor).toBe(3);
-    const inc = await pull(app, 2);
-    expect(inc.cursor).toBe(3);
+    expect(r2.cursor).toBe(base + 3);
+    const inc = await pull(app, base + 2);
+    expect(inc.cursor).toBe(base + 3);
     expect(inc.changes.task).toHaveLength(1);
     expect(inc.changes.task[0]).toMatchObject({ id: 't1', deleted: true });
     expect(inc.changes.list).toEqual([]);
@@ -114,7 +128,7 @@ describe('pull and push', () => {
     const res = await app.request('/api/sync', json({ ops }));
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error: expect.any(String) });
-    expect(store.seq).toBe(0);
+    expect(store.seq).toBe(1);
     const ok = await app.request('/api/sync', json({ ops: ops.slice(0, 500) }));
     expect(ok.status).toBe(200);
   });
@@ -197,6 +211,7 @@ describe('per-field conflict resolution (two devices)', () => {
 });
 
 describe('recurrence', () => {
+  const DONE_AT = '2026-12-14T12:00:00.000Z';
   const bootstrap = async (app: Parameters<typeof pull>[0], a: Device) => {
     await push(app, [
       a.op('tag', 'tag1', 'create', { name: 'home', color: '#C2410C' }),
@@ -215,18 +230,23 @@ describe('recurrence', () => {
     ]);
   };
 
-  // Each device completes the task offline and also computes its own next-occurrence ops.
+  // A client completes the task offline and also spawns the successor locally.
   const completion = (d: Device, at: number, task: Task, subs: Subtask[]) => {
     d.at(at);
-    const done = d.op('task', 'rep1', 'patch', { done: true, doneAt: new Date(at).toISOString() });
+    const done = d.op('task', 'rep1', 'patch', { done: true, doneAt: DONE_AT });
     const next = nextOccurrenceOps({
-      task: { ...task, done: true },
+      task: { ...task, done: true, doneAt: DONE_AT },
       tagIds: ['tag1'],
       subtasks: subs,
-      today: '2026-12-14',
       clock: d.clock,
+      successorExists: false,
     });
-    return [done, ...next];
+    return { done, next };
+  };
+
+  const snapshot = async (app: Parameters<typeof pull>[0]) => {
+    const snap = await pull(app);
+    return { task: snap.changes.task[0] as Task, subs: snap.changes.subtask as Subtask[] };
   };
 
   for (const order of ['A then B', 'B then A'] as const) {
@@ -235,23 +255,23 @@ describe('recurrence', () => {
       const a = new Device('devA', T0);
       const b = new Device('devB', T0);
       await bootstrap(app, a);
-      const snap = await pull(app);
-      const task = snap.changes.task[0] as Task;
-      const subs = snap.changes.subtask as Subtask[];
+      const { task, subs } = await snapshot(app);
       const opsA = completion(a, T0 + 1000, task, subs);
       const opsB = completion(b, T0 + 2000, task, subs);
+      const flat = (o: typeof opsA) => [o.done, ...o.next];
       if (order === 'A then B') {
-        await push(app, opsA);
-        await push(app, opsB);
+        await push(app, flat(opsA));
+        await push(app, flat(opsB));
       } else {
-        await push(app, opsB);
-        await push(app, opsA);
+        await push(app, flat(opsB));
+        await push(app, flat(opsA));
       }
       const after = await pull(app);
       const tasks = after.changes.task.filter((t) => !t.deleted);
       expect(tasks).toHaveLength(2);
       const next = tasks.find((t) => t.id !== 'rep1') as Task;
       expect(next).toMatchObject({
+        id: successorId('rep1'),
         dueDate: '2026-12-21',
         done: false,
         repeatOf: 'rep1',
@@ -262,20 +282,52 @@ describe('recurrence', () => {
       const subsNext = after.changes.subtask.filter((s) => s.taskId === next.id);
       expect(subsNext).toHaveLength(1);
       expect(subsNext[0]).toMatchObject({ title: 'Fill can', done: false });
-      expect(after.changes.task.find((t) => t.id === 'rep1')?.done).toBe(true);
     });
   }
 
-  it('server generates the next task itself when the client sends only the completion', async () => {
+  it('the sync path does not spawn: a bare completion yields no successor', async () => {
     const { app } = makeServer();
     const a = new Device('devA', T0);
     await bootstrap(app, a);
-    await push(app, [a.at(T0 + 1000).op('task', 'rep1', 'patch', { done: true })]);
+    await push(app, [a.at(T0 + 1000).op('task', 'rep1', 'patch', { done: true, doneAt: DONE_AT })]);
     const tasks = await liveTasks(app);
-    expect(tasks).toHaveLength(2);
-    // Completing again (already done) or replaying must not spawn more.
-    await push(app, [a.at(T0 + 3000).op('task', 'rep1', 'patch', { done: true })]);
+    expect(tasks.map((t) => t.id)).toEqual(['rep1']);
+  });
+
+  it('a completion plus the client spawn ops gives exactly one successor, even replayed', async () => {
+    const { app } = makeServer();
+    const a = new Device('devA', T0);
+    await bootstrap(app, a);
+    const { task, subs } = await snapshot(app);
+    const { done, next } = completion(a, T0 + 1000, task, subs);
+    await push(app, [done, ...next]);
+    await push(app, [done, ...next]);
     expect(await liveTasks(app)).toHaveLength(2);
+  });
+
+  it('an offline edit of the successor survives sync', async () => {
+    const { app } = makeServer();
+    const a = new Device('devA', T0);
+    await bootstrap(app, a);
+    const { task, subs } = await snapshot(app);
+    const { done, next } = completion(a, T0 + 1000, task, subs);
+    const edit = a
+      .at(T0 + 5000)
+      .op('task', successorId('rep1'), 'patch', { title: 'Only the ferns', dueTime: '18:00' });
+    await push(app, [done, ...next, edit]);
+    const t = (await liveTasks(app)).find((x) => x.id === successorId('rep1')) as Task;
+    expect(t).toMatchObject({ title: 'Only the ferns', dueTime: '18:00' });
+  });
+
+  it('an offline delete of the successor survives sync', async () => {
+    const { app } = makeServer();
+    const a = new Device('devA', T0);
+    await bootstrap(app, a);
+    const { task, subs } = await snapshot(app);
+    const { done, next } = completion(a, T0 + 1000, task, subs);
+    const del = a.at(T0 + 5000).op('task', successorId('rep1'), 'delete');
+    await push(app, [done, ...next, del]);
+    expect((await liveTasks(app)).map((t) => t.id)).toEqual(['rep1']);
   });
 
   it('does not recur for non-repeating tasks', async () => {
@@ -286,5 +338,245 @@ describe('recurrence', () => {
       a.op('task', 'p1', 'patch', { done: true }),
     ]);
     expect(await liveTasks(app)).toHaveLength(1);
+  });
+
+  describe('CRUD path', () => {
+    const patch = (b: unknown) => json(b, { method: 'PATCH' });
+    const mkTask = async (app: Parameters<typeof pull>[0]) =>
+      (await (
+        await app.request(
+          '/api/tasks',
+          json({
+            title: 'Rep',
+            dueDate: '2026-12-14',
+            repeat: { kind: 'weeks', every: 2 },
+            tags: ['x'],
+          }),
+        )
+      ).json()) as { id: string };
+    const kids = async (app: Parameters<typeof pull>[0], id: string) =>
+      (await pull(app)).changes.task.filter((t) => t.repeatOf === id);
+
+    it('completing spawns exactly one successor, with the local completion instant', async () => {
+      const { app } = makeServer();
+      const t = await mkTask(app);
+      const res = await app.request(`/api/tasks/${t.id}`, patch({ done: true }));
+      const done = (await res.json()) as { doneAt: string };
+      expect(done.doneAt).toMatch(/[+-]\d\d:\d\d$/);
+      const k = await kids(app, t.id);
+      expect(k).toHaveLength(1);
+      expect(k[0]).toMatchObject({ id: successorId(t.id), dueDate: '2026-12-28', done: false });
+      // Completing an already completed task does nothing more.
+      await app.request(`/api/tasks/${t.id}`, patch({ done: true }));
+      expect(await kids(app, t.id)).toHaveLength(1);
+    });
+
+    it('complete, uncomplete, complete spawns once and keeps edits to the successor', async () => {
+      const { app } = makeServer();
+      const t = await mkTask(app);
+      await app.request(`/api/tasks/${t.id}`, patch({ done: true }));
+      await app.request(`/api/tasks/${successorId(t.id)}`, patch({ title: 'Edited' }));
+      const un = (await (
+        await app.request(`/api/tasks/${t.id}`, patch({ done: false }))
+      ).json()) as { done: boolean; doneAt: string | null };
+      expect(un).toMatchObject({ done: false, doneAt: null });
+      await app.request(`/api/tasks/${t.id}`, patch({ done: true }));
+      const k = await kids(app, t.id);
+      expect(k).toHaveLength(1);
+      expect(k[0]).toMatchObject({ title: 'Edited', deleted: false });
+    });
+
+    it('a deleted successor stays deleted when the task is completed again', async () => {
+      const { app } = makeServer();
+      const t = await mkTask(app);
+      await app.request(`/api/tasks/${t.id}`, patch({ done: true }));
+      await app.request(`/api/tasks/${successorId(t.id)}`, { method: 'DELETE' });
+      await app.request(`/api/tasks/${t.id}`, patch({ done: false }));
+      await app.request(`/api/tasks/${t.id}`, patch({ done: true }));
+      const k = await kids(app, t.id);
+      expect(k).toHaveLength(1);
+      expect(k[0]?.deleted).toBe(true);
+    });
+
+    it('creating an already-done repeating task spawns too', async () => {
+      const { app } = makeServer();
+      const res = await app.request(
+        '/api/tasks',
+        json({ title: 'R', dueDate: '2026-12-14', repeat: { kind: 'days', every: 1 }, done: true }),
+      );
+      const t = (await res.json()) as { id: string };
+      expect(await kids(app, t.id)).toHaveLength(1);
+    });
+  });
+});
+
+describe('clock poisoning', () => {
+  it('rejects a far-future timestamp and leaves the server clock alone', async () => {
+    const { app, store } = makeServer();
+    const clockBefore = store.getMeta('hlc');
+    const evil = {
+      ...new Device('evil', T0).op('task', 'e1', 'create', taskFields()),
+      ts: '999999999999999:99999:evil',
+    };
+    const r = await push(app, [evil]);
+    expect(r.applied).toEqual([]);
+    expect(r.rejected[0]?.reason).toBe('Device clock is more than a day ahead of the server');
+    expect(await liveTasks(app)).toHaveLength(0);
+    expect(store.getMeta('hlc')?.slice(0, 15)).toBe(clockBefore?.slice(0, 15));
+  });
+
+  it('rejects a year-2100 clock; normal pushes still work afterwards', async () => {
+    const { app, store } = makeServer();
+    const a = new Device('devA', T0);
+    const future = new Device('devF', Date.UTC(2100, 0, 1));
+    const bad = future.op('task', 'f1', 'create', taskFields());
+    const good = a.op('task', 't1', 'create', taskFields());
+    const r = await push(app, [bad, good]);
+    expect(r.applied).toEqual([good.opId]);
+    expect(r.rejected).toEqual([{ opId: bad.opId, reason: expect.stringContaining('ahead') }]);
+    expect(Number(store.clock.now().slice(0, 15))).toBeLessThan(Date.UTC(2027, 0, 1));
+    const later = a.at(T0 + 1000).op('task', 't1', 'patch', { title: 'still works' });
+    expect((await push(app, [later])).applied).toEqual([later.opId]);
+    expect((await liveTasks(app)).find((t) => t.id === 't1')?.title).toBe('still works');
+  });
+
+  it('one op that throws is rejected without failing the batch', async () => {
+    const { app, store } = makeServer();
+    const a = new Device('devA', T0);
+    const ok1 = a.op('task', 't1', 'create', taskFields());
+    const boom = a.op('task', 't2', 'create', taskFields());
+    const ok2 = a.op('task', 't3', 'create', taskFields());
+    const orig = store.get.bind(store);
+    store.get = ((entity: never, id: string) => {
+      if (id === 't2') throw new Error('disk on fire');
+      return orig(entity, id);
+    }) as typeof store.get;
+    const origErr = console.error;
+    console.error = () => {};
+    try {
+      const r = await push(app, [ok1, boom, ok2]);
+      expect(r.applied).toEqual([ok1.opId, ok2.opId]);
+      expect(r.rejected).toHaveLength(1);
+      expect(r.rejected[0]?.opId).toBe(boom.opId);
+    } finally {
+      console.error = origErr;
+    }
+    expect((await liveTasks(app)).map((t) => t.id).sort()).toEqual(['t1', 't3']);
+  });
+});
+
+describe('reserved device ids', () => {
+  it('rejects sync ops from server, server-api, seed and prefixed ids', async () => {
+    const { app } = makeServer();
+    const ops = ['server', 'server-api', 'seed', 'Seed_1', 'server-x'].map((id, i) =>
+      new Device(id, T0).op('task', `r${i}`, 'create', taskFields()),
+    );
+    const r = await push(app, ops);
+    expect(r.applied).toEqual([]);
+    expect(r.rejected.map((x) => x.reason)).toEqual(ops.map(() => 'Reserved device id'));
+    expect(await liveTasks(app)).toHaveLength(0);
+  });
+});
+
+describe('internally generated ops', () => {
+  it('every op the server generates passes the strict validateOp', async () => {
+    const s = makeServer();
+    const captured: unknown[] = [];
+    const orig = s.store.applyOps.bind(s.store);
+    s.store.applyOps = ((ops: unknown[], o?: never) => {
+      captured.push(...ops);
+      return orig(ops, o);
+    }) as typeof s.store.applyOps;
+    seed(s.store);
+    const p = (b: unknown, method = 'POST') => json(b, { method });
+    const t = (await (
+      await s.app.request(
+        '/api/tasks',
+        p({
+          title: 'x',
+          list: 'New',
+          tags: ['a'],
+          repeat: { kind: 'days', every: 1 },
+          dueDate: '2026-12-14',
+        }),
+      )
+    ).json()) as { id: string };
+    await s.app.request(`/api/tasks/${t.id}`, p({ done: true, tags: ['b'] }, 'PATCH'));
+    const l = (await (await s.app.request('/api/lists', p({ name: 'L2' }))).json()) as {
+      id: string;
+    };
+    await s.app.request('/api/tags', p({ name: 'zz' }));
+    await s.app.request('/api/smart-lists', p({ name: 'S', filter: { listIds: [l.id] } }));
+    await s.app.request(`/api/lists/${l.id}`, { method: 'DELETE' });
+    expect(captured.length).toBeGreaterThan(40);
+    for (const o of captured) {
+      const v = validateOp(o);
+      expect(v.ok, JSON.stringify(v)).toBe(true);
+    }
+    // The Inbox create too.
+    const db2 = openDb(':memory:');
+    const s2 = createServer({ db: db2, config: testConfig(), now: FIXED_NOW });
+    expect((await pull(s2.app)).changes.list.map((l) => l.id)).toEqual([INBOX_LIST_ID]);
+  });
+});
+
+describe('pull protocol', () => {
+  it('keeps a stable instance id across restarts and between pulls', async () => {
+    const s = makeServer();
+    const id = (await pull(s.app)).instanceId;
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    const again = createServer({ db: s.db, config: testConfig(), now: FIXED_NOW });
+    expect((await pull(again.app)).instanceId).toBe(id);
+    expect((await pull(makeServer().app)).instanceId).not.toBe(id);
+  });
+
+  it('tells a client whose cursor is ahead to reset', async () => {
+    const { app, store } = makeServer();
+    const r = await pull(app, store.seq + 50);
+    expect(r.reset).toBe(true);
+    expect(r.cursor).toBe(store.seq);
+    expect((await pull(app, store.seq)).reset).toBeUndefined();
+  });
+
+  it('paginates 12k rows by seq and reassembles them exactly', async () => {
+    const { app, store } = makeServer();
+    const a = new Device('devA', T0);
+    for (let i = 0; i < 24; i++) {
+      const ops = Array.from({ length: 500 }, (_, j) =>
+        a.op('task', `t${i * 500 + j}`, 'create', taskFields({ title: `n${i * 500 + j}` })),
+      );
+      expect((await push(app, ops)).rejected).toEqual([]);
+    }
+    const seen: string[] = [];
+    let cursor = 0;
+    let pages = 0;
+    for (;;) {
+      const r = await pull(app, cursor);
+      pages++;
+      const n = ENTITY_NAMES.reduce((acc, e) => acc + r.changes[e].length, 0);
+      expect(n).toBeLessThanOrEqual(PULL_PAGE_SIZE);
+      seen.push(...r.changes.task.map((t) => t.id));
+      expect(r.cursor).toBeGreaterThan(cursor);
+      cursor = r.cursor;
+      if (!r.more) break;
+    }
+    expect(pages).toBe(3); // 12,001 rows
+    expect(cursor).toBe(store.seq);
+    expect(new Set(seen).size).toBe(12000);
+    expect(seen).toHaveLength(12000);
+  }, 60_000);
+
+  it('prunes applied_ops older than 30 days', async () => {
+    let t = Date.UTC(2026, 11, 14);
+    const { app, store } = makeServer({}, () => new Date(t));
+    await push(app, [new Device('d', t).op('task', 'p1', 'create', taskFields())]);
+    const n = () =>
+      (store.db.prepare('SELECT COUNT(*) AS n FROM applied_ops').get() as { n: number }).n;
+    const before = n();
+    store.prune();
+    expect(n()).toBe(before);
+    t += 31 * 86_400_000;
+    store.prune();
+    expect(n()).toBe(0);
   });
 });

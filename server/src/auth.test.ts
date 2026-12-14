@@ -76,9 +76,12 @@ describe('auth enabled', () => {
     ).toBe(401);
   });
 
-  it('sets Secure behind https or X-Forwarded-Proto', async () => {
+  it('sets Secure on https, and trusts X-Forwarded-Proto only with trustProxy', async () => {
     const { app } = makeServer({ password: 'secret' });
-    const fwd = await login(app, 'secret', { 'x-forwarded-proto': 'https' });
+    const spoof = await login(app, 'secret', { 'x-forwarded-proto': 'https' });
+    expect(setCookie(spoof)).not.toMatch(/Secure/i);
+    const proxied = makeServer({ password: 'secret', trustProxy: true });
+    const fwd = await login(proxied.app, 'secret', { 'x-forwarded-proto': 'https' });
     expect(setCookie(fwd)).toMatch(/Secure/i);
     const direct = await app.request(
       'https://kaam.example/api/auth/login',
@@ -93,6 +96,36 @@ describe('auth enabled', () => {
     expect(res.status).toBe(200);
     expect(setCookie(res)).toMatch(/kaam_session=;/);
     expect(setCookie(res)).toMatch(/Max-Age=0/i);
+  });
+
+  it('logout revokes the session server-side', async () => {
+    const { app, store } = makeServer({ password: 'secret' });
+    const cookie = cookieOf(await login(app, 'secret'));
+    expect((await app.request('/api/tasks', { headers: { cookie } })).status).toBe(200);
+    const out = await app.request('/api/auth/logout', { method: 'POST', headers: { cookie } });
+    expect(setCookie(out)).toMatch(/Max-Age=0/i);
+    // The old cookie, replayed, no longer works.
+    expect((await app.request('/api/tasks', { headers: { cookie } })).status).toBe(401);
+    const n = (
+      store.db.prepare('SELECT COUNT(*) AS n FROM revoked_sessions').get() as { n: number }
+    ).n;
+    expect(n).toBe(1);
+    // Another login still works, with a different session id.
+    const c2 = cookieOf(await login(app, 'secret'));
+    expect(c2).not.toBe(cookie);
+    expect((await app.request('/api/tasks', { headers: { cookie: c2 } })).status).toBe(200);
+  });
+
+  it('prunes expired revocations', async () => {
+    let t = Date.UTC(2026, 11, 14);
+    const { app, store } = makeServer({ password: 'secret' }, () => new Date(t));
+    const cookie = cookieOf(await login(app, 'secret'));
+    await app.request('/api/auth/logout', { method: 'POST', headers: { cookie } });
+    store.prune();
+    expect(store.db.prepare('SELECT * FROM revoked_sessions').all()).toHaveLength(1);
+    t += 31 * 86_400_000;
+    store.prune();
+    expect(store.db.prepare('SELECT * FROM revoked_sessions').all()).toHaveLength(0);
   });
 
   it('renews past half its life and expires after 30 days', async () => {
@@ -134,6 +167,16 @@ describe('auth enabled', () => {
     expect(await blocked.json()).toEqual({ error: expect.any(String) });
     t += 16 * 60_000;
     expect((await login(app, 'secret')).status).toBe(200);
+  });
+
+  it('counts failed attempts only, and a success clears the counter', async () => {
+    const { app } = makeServer({ password: 'secret' });
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 9; i++) expect((await login(app, 'wrong')).status).toBe(401);
+      expect((await login(app, 'secret')).status).toBe(200);
+    }
+    // 30 failures in total, but never 10 in a row without a success: still not blocked.
+    for (let i = 0; i < 20; i++) expect((await login(app, 'secret')).status).toBe(200);
   });
 
   it('keys the limit on X-Forwarded-For only when trustProxy is set', async () => {
