@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
 import { createBrowserRouter, Navigate, Outlet, useLocation, type RouteObject } from 'react-router';
 import { Fab } from '../components';
-import { DesktopShell } from './DesktopShell';
 import { PhoneShell } from './PhoneShell';
 import { Placeholder } from './Placeholder';
-import { Sidebar } from './Sidebar';
 import { layoutRedirect } from './layoutRedirect';
 import { useIsPhone } from './useMediaQuery';
 import { ComponentGallery } from './ComponentGallery';
+import { CalendarPage } from '../features/desktop/CalendarPage';
+import { SettingsPage } from '../features/settings/SettingsPage';
+import { TasksPage } from '../features/desktop/TasksPage';
 
 /** The data-layer debug page exists in dev and in the e2e build only. */
 const devRoutes: RouteObject[] =
@@ -34,25 +35,6 @@ function Screen({ desktop, phone }: ScreenProps) {
   return isPhone ? phone : desktop;
 }
 
-function DesktopPlaceholder({
-  title,
-  note,
-  aside,
-}: {
-  title: string;
-  note: string;
-  aside?: string;
-}) {
-  return (
-    <DesktopShell
-      sidebar={<Sidebar />}
-      aside={aside ? <Placeholder title={aside} note="Right panel goes here." /> : undefined}
-    >
-      <Placeholder title={title} note={note} />
-    </DesktopShell>
-  );
-}
-
 function PhonePlaceholder({ title, note, fab }: { title: string; note: string; fab?: boolean }) {
   return (
     <PhoneShell fab={fab ? <Fab aria-label="Add task" /> : undefined}>
@@ -71,29 +53,13 @@ export const routes: RouteObject[] = [
       },
       {
         path: '/tasks',
-        element: (
-          <Screen
-            desktop={
-              <DesktopPlaceholder
-                title="Tasks"
-                note="Desktop Tasks screen goes here (Phase 4)."
-                aside="Task details"
-              />
-            }
-          />
-        ),
+        element: <Screen desktop={<TasksPage />} />,
       },
       {
         path: '/calendar',
         element: (
           <Screen
-            desktop={
-              <DesktopPlaceholder
-                title="Calendar"
-                note="Desktop Calendar screen goes here (Phase 4)."
-                aside="Unscheduled"
-              />
-            }
+            desktop={<CalendarPage />}
             phone={
               <PhonePlaceholder
                 title="Calendar"
@@ -141,6 +107,7 @@ export const routes: RouteObject[] = [
           />
         ),
       },
+      { path: '/settings', element: <SettingsPage /> },
       { path: '/dev/components', element: <ComponentGallery /> },
       ...devRoutes,
       { path: '*', element: <Navigate to="/" replace /> },

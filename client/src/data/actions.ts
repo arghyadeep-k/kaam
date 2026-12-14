@@ -26,6 +26,7 @@ import {
   type TaskFilter,
   type TaskTag,
 } from '@kaam/shared';
+import type { ServerSettings } from './db';
 import { getEngine, getStore } from './instance';
 import { materializeRow, rowKey } from './materialize';
 import type { DataStore, UndoGroup } from './store';
@@ -554,4 +555,20 @@ export async function deleteSmartList(id: ID): Promise<void> {
 /** Signs out (the outbox is kept and syncs after the next sign-in). */
 export async function logout(): Promise<void> {
   await getEngine()?.logout();
+}
+
+/** Replaces the calendar-feed token on the server (old feed links stop working) and keeps the new one. */
+export async function rotateFeedToken(): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch('/api/settings/feed-token/rotate', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+  } catch {
+    throw new Error('Offline. Try again when this device is online.');
+  }
+  if (res.status === 401) throw new Error('Sign in again to change the feed token.');
+  if (!res.ok) throw new Error(`The server refused (HTTP ${res.status}).`);
+  await getStore().setSettings((await res.json()) as ServerSettings);
 }

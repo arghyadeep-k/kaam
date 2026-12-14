@@ -1,0 +1,360 @@
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.titleRow {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.titleCheck {
+  margin-top: 3px;
+}
+.title {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.titleBtn,
+.titleInput {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+.titleDone {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.titleInput {
+  border-bottom: 1px solid var(--accent);
+  outline: none;
+}
+.dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  row-gap: 12px;
+  column-gap: 12px;
+  font-size: 14px;
+}
+.dt {
+  color: var(--muted);
+  padding-top: 5px;
+}
+.dt label {
+  cursor: pointer;
+}
+.dd {
+  margin: 0;
+  font-weight: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.dd > span:first-child:not(.inputs) {
+  padding-top: 5px;
+}
+.field {
+  max-width: 100%;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  margin-left: -7px;
+}
+.field:hover,
+.field:focus-visible {
+  border-color: var(--strong);
+  background: var(--input);
+}
+.field:disabled {
+  opacity: 0.5;
+}
+.select {
+  cursor: pointer;
+  appearance: auto;
+}
+.num {
+  width: 64px;
+}
+.inputs {
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.inputs .field {
+  margin-left: 0;
+  border-color: var(--border);
+  font-size: 13px;
+  font-weight: 400;
+}
+.every {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.textBtn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.subs {
+  gap: 8px;
+}
+.h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text2);
+}
+.count {
+  font-weight: 500;
+  color: var(--muted);
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 500;
+}
+.tagDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+}
+.tagX {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+.addTag {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px dashed var(--check);
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text2);
+  cursor: pointer;
+}
+.tagInput {
+  height: 30px;
+  width: 140px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+}
+.notesHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.editLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.notes {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--input);
+  border: 1px solid var(--divider);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+  text-align: left;
+}
+.placeholder {
+  color: var(--muted);
+  cursor: text;
+}
+.notesInput {
+  resize: none;
+  overflow: hidden;
+}
+.rendered {
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+.rendered > :first-child {
+  margin-top: 0;
+}
+.rendered > :last-child {
+  margin-bottom: 0;
+}
+.rendered p,
+.rendered ul,
+.rendered ol {
+  margin: 0 0 8px;
+}
+.rendered ul,
+.rendered ol {
+  padding-left: 20px;
+}
+.rendered a {
+  color: var(--accent-text);
+}
+.rendered code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--pill);
+  font-size: 13px;
+}
+.rendered pre {
+  overflow-x: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--pill);
+}
+.rendered pre code {
+  padding: 0;
+  background: transparent;
+}
+.subList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 3px 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.subDone .subTitle {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.subTitle {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+.subInput {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+}
+.subDelete {
+  opacity: 0;
+}
+.sub:hover .subDelete,
+.sub:focus-within .subDelete {
+  opacity: 1;
+}
+.addSub {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.foot {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--divider);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.inputs .wide {
+  width: 100%;
+  min-width: 0;
+}

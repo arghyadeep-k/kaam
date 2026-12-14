@@ -1,3 +1,4 @@
+/* Each side column stretches to the page height; its content (.stick) carries the padding and gap. */
 .root {
   min-height: 100vh;
   display: flex;
@@ -7,12 +8,13 @@
 }
 .sidebar {
   flex: 1 1 248px;
+  min-width: 0;
   box-sizing: border-box;
-  padding: 22px 14px 18px;
   background: var(--surface);
   border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
+}
+.sidebar .stick {
+  padding: 22px 14px 18px;
   gap: 22px;
 }
 .main {
@@ -26,11 +28,40 @@
 }
 .aside {
   flex: 1 1 320px;
+  min-width: 0;
   box-sizing: border-box;
-  padding: 26px 24px 32px;
   background: var(--surface);
   border-left: 1px solid var(--border);
+}
+.aside .stick {
+  padding: 26px 24px 32px;
+  gap: 22px;
+}
+.stick {
+  box-sizing: border-box;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+}
+.mainCalendar {
+  padding-bottom: 40px;
+}
+.asideCalendar {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.asideCalendar .stick {
+  padding: 32px 22px;
+  gap: 16px;
+}
+
+/* Wide screens: the content of the side columns stays in view while the middle scrolls. */
+@media (min-width: 1000px) {
+  .stick {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    min-height: 0;
+    overflow-y: auto;
+  }
 }

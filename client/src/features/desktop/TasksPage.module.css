@@ -1,0 +1,98 @@
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.date {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chipsLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text2);
+  margin-right: 2px;
+}
+.sep {
+  width: 1px;
+  height: 22px;
+  background: var(--strong);
+  margin: 0 4px;
+}
+.clear {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.showDone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.summaryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -6px;
+}
+.summary {
+  font-size: 13px;
+  color: var(--muted);
+}
+.group {
+  display: flex;
+  flex-direction: column;
+}
+.eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.missingHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.missing {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}

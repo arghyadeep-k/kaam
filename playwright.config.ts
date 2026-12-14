@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 /**
  * desktop/phone: smoke tests against the Vite dev server.
+ * desktop-e2e: the desktop screens, same setup as offline.
  * offline: runs against the production server and the built PWA (`npm run e2e` builds them first via
  * e2e/prepare.mjs). Each offline test starts its own server with an empty database (see e2e/fixtures.ts).
  */
@@ -26,6 +27,13 @@ export default defineConfig({
       testMatch: 'offline*.spec.ts',
       timeout: 60_000,
       use: { browserName: 'chromium' },
+    },
+    {
+      // The desktop screens against the production server and built app, one fresh server per test.
+      name: 'desktop-e2e',
+      testMatch: 'desktop.*.spec.ts',
+      timeout: 60_000,
+      use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
     },
   ],
   webServer: {

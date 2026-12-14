@@ -1,0 +1,24 @@
+.dialog {
+  width: min(400px, calc(100% - 32px));
+  max-height: 80dvh;
+  overflow: auto;
+  margin: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px 22px;
+  box-shadow: 0 16px 40px rgba(21, 23, 28, 0.25);
+}
+.wide {
+  width: min(520px, calc(100% - 32px));
+}
+.dialog::backdrop {
+  background: rgba(15, 17, 21, 0.45);
+}
+.title {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+}

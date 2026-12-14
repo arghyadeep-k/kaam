@@ -1,0 +1,79 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 14px;
+}
+.row + .row {
+  border-top: 1px solid var(--divider);
+}
+.selected {
+  background: var(--sel);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.flash {
+  animation: flash 1.6s ease-out;
+}
+@keyframes flash {
+  0%,
+  35% {
+    background: var(--today-ring);
+  }
+  100% {
+    background: transparent;
+  }
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  color: var(--ink);
+}
+.done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.tags {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.list {
+  flex: none;
+  width: 84px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.due {
+  flex: none;
+  width: 84px;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 13px;
+  color: var(--muted);
+}
+.dueToday {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash {
+    animation: none;
+    background: var(--sel);
+  }
+}
