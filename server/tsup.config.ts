@@ -7,4 +7,6 @@ export default defineConfig({
   clean: true,
   // The shared package is consumed as TypeScript source, so bundle it in.
   noExternal: ['@kaam/shared'],
+  // Native module; must be loaded from node_modules at runtime.
+  external: ['better-sqlite3'],
 });

@@ -4,3 +4,4 @@ export * from './id';
 export * from './isoDate';
 export * from './ops';
 export * from './repeat';
+export * from './ics';

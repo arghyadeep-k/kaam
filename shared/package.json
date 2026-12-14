@@ -15,5 +15,8 @@
   },
   "dependencies": {
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "ical.js": "^2.2.1"
   }
 }
