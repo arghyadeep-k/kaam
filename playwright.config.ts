@@ -27,6 +27,18 @@ export default defineConfig({
       timeout: 60_000,
       use: { browserName: 'chromium' },
     },
+    {
+      // The phone screens against the production server and built PWA, 390x844 with touch.
+      name: 'phone-e2e',
+      testMatch: 'phone.*.spec.ts',
+      timeout: 60_000,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
   ],
   webServer: {
     command: 'npm run dev -w @kaam/client',

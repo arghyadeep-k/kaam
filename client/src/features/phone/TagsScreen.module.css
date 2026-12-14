@@ -1,0 +1,134 @@
+.row {
+  display: flex;
+  align-items: center;
+}
+.divider {
+  border-top: 1px solid var(--divider);
+}
+.link {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 14px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 500;
+}
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.count {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.edit {
+  flex: none;
+  min-width: 56px;
+  height: 52px;
+  padding: 0 14px 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-link);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sheetBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px max(16px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.sheetTitle {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+}
+.label {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text2);
+}
+.nameWrap {
+  display: flex;
+  align-items: center;
+  height: 50px;
+  padding: 0 14px;
+  border: 1px solid var(--strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.hash {
+  color: var(--muted);
+  font-size: 16px;
+  margin-right: 2px;
+}
+.nameInput {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.nameInput:focus-visible {
+  outline: none;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.swatch {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+}
+.swatchOn {
+  border-color: var(--ink);
+}
+.swatchDot {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+}
+.error {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--danger);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.spacer {
+  flex: 1;
+}

@@ -1,0 +1,150 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { cx, Icon } from '../../components';
+import { sheetDismisses } from './swipe';
+import styles from './Sheet.module.css';
+
+/** Opens `ref` as a modal <dialog> on mount and closes it (restoring focus to the opener) on unmount. */
+export function useModalDialog(ref: RefObject<HTMLDialogElement | null>, focusSel?: string) {
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    const opener = document.activeElement as HTMLElement | null;
+    if (typeof d.showModal === 'function') {
+      if (!d.open) d.showModal();
+    } else d.setAttribute('open', '');
+    const target = focusSel ? d.querySelector<HTMLElement>(focusSel) : null;
+    if (target) target.focus();
+    else {
+      // Keep the soft keyboard down and the first control un-highlighted: focus the dialog itself.
+      d.tabIndex = -1;
+      d.focus({ preventScroll: true });
+    }
+    return () => {
+      if (typeof d.close === 'function') {
+        if (d.open) d.close();
+      } else d.removeAttribute('open');
+      if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    };
+  }, [ref, focusSel]);
+}
+
+/** Pixels the on-screen keyboard covers, from `visualViewport`; 0 when there is none. */
+function useKeyboardInset(enabled: boolean): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!enabled || !vv) return;
+    const update = () =>
+      setInset(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, [enabled]);
+  return inset;
+}
+
+export interface SheetProps {
+  label: string;
+  onClose: () => void;
+  /** full: nearly the whole screen (task details). auto: as tall as its content. */
+  variant?: 'auto' | 'full';
+  /** CSS selector of the element to focus on open. Without it the sheet itself is focused. */
+  focusSel?: string;
+  /** Lift the sheet above the on-screen keyboard. */
+  keyboardAware?: boolean;
+  /** Show a close (x) button in the top corner. */
+  closeButton?: boolean;
+  children: ReactNode;
+}
+
+/**
+ * A bottom sheet on a native modal <dialog>: focus is trapped, Escape closes, focus returns to the
+ * opener. Drag the handle down (or flick) to dismiss; tap the backdrop to dismiss.
+ */
+export function Sheet({
+  label,
+  onClose,
+  variant = 'auto',
+  focusSel,
+  keyboardAware,
+  closeButton,
+  children,
+}: SheetProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useModalDialog(ref, focusSel);
+  const kb = useKeyboardInset(!!keyboardAware);
+  const drag = useRef<{ y: number; t: number; id: number } | null>(null);
+
+  const setY = (y: number, animate: boolean) => {
+    const d = ref.current;
+    if (!d) return;
+    d.style.transition = animate ? 'transform 180ms ease-out' : 'none';
+    d.style.transform = y > 0 ? `translateY(${y}px)` : '';
+  };
+
+  const style = { '--kb': `${kb}px` } as CSSProperties;
+  return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- backdrop tap; Escape is the keyboard path
+    <dialog
+      ref={ref}
+      aria-label={label}
+      className={cx(styles.sheet, variant === 'full' && styles.full)}
+      style={style}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        const outside =
+          e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        if (outside) onClose();
+      }}
+    >
+      <div
+        className={styles.grab}
+        data-testid="sheet-grab"
+        onPointerDown={(e) => {
+          drag.current = { y: e.clientY, t: e.timeStamp, id: e.pointerId };
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const s = drag.current;
+          if (s && s.id === e.pointerId) setY(Math.max(0, e.clientY - s.y), false);
+        }}
+        onPointerUp={(e) => {
+          const s = drag.current;
+          drag.current = null;
+          if (!s) return;
+          const dy = e.clientY - s.y;
+          if (sheetDismisses(dy, e.timeStamp - s.t)) onClose();
+          else setY(0, true);
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          setY(0, true);
+        }}
+      >
+        <span className={styles.handle} aria-hidden="true" />
+      </div>
+      {closeButton && (
+        <button type="button" className={styles.close} aria-label="Close" onClick={onClose}>
+          <Icon name="x" size={22} />
+        </button>
+      )}
+      {children}
+    </dialog>
+  );
+}
