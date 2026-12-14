@@ -7,8 +7,9 @@
     "outDir": "dist-types",
     "tsBuildInfoFile": "dist-types/.tsbuildinfo",
     "emitDeclarationOnly": true,
-    "types": ["vite/client", "@testing-library/jest-dom/vitest"]
+    "types": ["vite/client", "vite-plugin-pwa/client", "@testing-library/jest-dom/vitest"]
   },
   "include": ["src", "vite.config.ts"],
+  "exclude": ["src/sw"],
   "references": [{ "path": "../shared" }]
 }

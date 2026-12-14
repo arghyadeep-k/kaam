@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   test: {
@@ -22,6 +23,13 @@ export default defineConfig({
       },
       {
         plugins: [react()],
+        resolve: {
+          alias: {
+            'virtual:pwa-register': fileURLToPath(
+              new URL('./client/src/test-stubs/pwa-register.ts', import.meta.url),
+            ),
+          },
+        },
         test: {
           name: 'client',
           root: './client',

@@ -9,6 +9,7 @@ export default tseslint.config(
   {
     ignores: [
       '**/dist/**',
+      '**/dist-e2e/**',
       '**/dist-types/**',
       '**/node_modules/**',
       'playwright-report/**',

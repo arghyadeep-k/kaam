@@ -1,16 +1,35 @@
 import { defineConfig } from '@playwright/test';
 
+/**
+ * desktop/phone: smoke tests against the Vite dev server.
+ * offline: runs against the production server and the built PWA (`npm run e2e` builds them first via
+ * e2e/prepare.mjs). Each offline test starts its own server with an empty database (see e2e/fixtures.ts).
+ */
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   reporter: [['list']],
   use: { baseURL: 'http://localhost:5173', trace: 'retain-on-failure' },
   projects: [
-    { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
-    { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true } },
+    {
+      name: 'desktop',
+      testMatch: 'smoke.spec.ts',
+      use: { viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'phone',
+      testMatch: 'smoke.spec.ts',
+      use: { viewport: { width: 390, height: 844 }, hasTouch: true },
+    },
+    {
+      name: 'offline',
+      testMatch: 'offline*.spec.ts',
+      timeout: 60_000,
+      use: { browserName: 'chromium' },
+    },
   ],
   webServer: {
-    command: 'npm run dev',
+    command: 'npm run dev -w @kaam/client',
     url: 'http://localhost:5173',
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

@@ -7,10 +7,10 @@ import {
   NavItem,
   SearchInput,
   SectionHeader,
-  SyncDot,
   TagSwatch,
 } from '../components';
 import { TAG_PALETTE } from '@kaam/shared';
+import { SyncStatus, useServerName } from './SyncStatus';
 import styles from './Sidebar.module.css';
 
 /** Static placeholder data; Phase 4 wires this to the local database. */
@@ -36,6 +36,7 @@ const TAGS = [
 ];
 
 export function Sidebar() {
+  const serverName = useServerName();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const onCalendar = pathname.startsWith('/calendar');
@@ -97,11 +98,8 @@ export function Sidebar() {
       <div className={styles.footer}>
         <Icon name="server" size={18} className={styles.serverIcon} />
         <div className={styles.server}>
-          <span className={styles.host}>[your-server.lan]</span>
-          <span className={styles.status}>
-            <SyncDot status="synced" />
-            Synced · offline ready
-          </span>
+          <span className={styles.host}>{serverName}</span>
+          <SyncStatus />
         </div>
         <IconButton aria-label="Settings" size={32}>
           <Icon name="gear" size={18} />

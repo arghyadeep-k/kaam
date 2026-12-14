@@ -9,6 +9,17 @@ import { layoutRedirect } from './layoutRedirect';
 import { useIsPhone } from './useMediaQuery';
 import { ComponentGallery } from './ComponentGallery';
 
+/** The data-layer debug page exists in dev and in the e2e build only. */
+const devRoutes: RouteObject[] =
+  import.meta.env.DEV || import.meta.env.VITE_KAAM_TEST === '1'
+    ? [
+        {
+          path: '/dev/data',
+          lazy: async () => ({ Component: (await import('./DevData')).DevData }),
+        },
+      ]
+    : [];
+
 interface ScreenProps {
   desktop?: ReactNode;
   phone?: ReactNode;
@@ -131,6 +142,7 @@ export const routes: RouteObject[] = [
         ),
       },
       { path: '/dev/components', element: <ComponentGallery /> },
+      ...devRoutes,
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

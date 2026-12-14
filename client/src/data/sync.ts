@@ -1,0 +1,301 @@
+import type { SyncState } from '@kaam/shared';
+import { HttpStatusError, NetworkError, UnauthorizedError, type Api } from './api';
+import { backoffDelay } from './backoff';
+import type { DataStore } from './store';
+
+export const PUSH_BATCH = 200;
+export const POLL_MS = 30_000;
+export const DEBOUNCE_MS = 500;
+export const SETTINGS_TTL_MS = 5 * 60_000;
+
+export interface SyncEnv {
+  isOnline(): boolean;
+  isVisible(): boolean;
+  /** Run `fn` while holding the cross-tab sync lock. With `wait` false, skip when another tab holds it. */
+  withLock(wait: boolean, fn: () => Promise<void>): Promise<boolean>;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(id: unknown): void;
+  now(): number;
+  rand(): number;
+  /** Subscribes to browser triggers; returns the unsubscribe function. */
+  listen(trigger: (kind: 'online' | 'offline' | 'focus' | 'visible') => void): () => void;
+}
+
+export function browserEnv(): SyncEnv {
+  return {
+    isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
+    isVisible: () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
+    async withLock(wait, fn) {
+      const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+      if (!locks?.request) {
+        await fn();
+        return true;
+      }
+      return locks.request('kaam-sync', { ifAvailable: !wait }, async (lock) => {
+        if (!lock) return false;
+        await fn();
+        return true;
+      });
+    },
+    setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (id) => globalThis.clearTimeout(id as number),
+    now: () => Date.now(),
+    rand: () => Math.random(),
+    listen(trigger) {
+      const on = () => trigger('online');
+      const off = () => trigger('offline');
+      const focus = () => trigger('focus');
+      const vis = () => {
+        if (document.visibilityState === 'visible') trigger('visible');
+      };
+      window.addEventListener('online', on);
+      window.addEventListener('offline', off);
+      window.addEventListener('focus', focus);
+      document.addEventListener('visibilitychange', vis);
+      return () => {
+        window.removeEventListener('online', on);
+        window.removeEventListener('offline', off);
+        window.removeEventListener('focus', focus);
+        document.removeEventListener('visibilitychange', vis);
+      };
+    },
+  };
+}
+
+export class SyncEngine {
+  private timer: unknown = null;
+  private timerAt = 0;
+  private running: Promise<void> | null = null;
+  private dirty = false;
+  private attempt = 0;
+  private unlisten: (() => void) | null = null;
+  private started = false;
+
+  constructor(
+    private readonly store: DataStore,
+    private readonly api: Api,
+    private readonly env: SyncEnv = browserEnv(),
+  ) {}
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.store.onLocalChange = () => this.kick('mutation');
+    this.store.onHello = () => this.store.setSyncState(this.store.syncState, true);
+    this.store.onRemoteState = (s) => {
+      // Another tab got us signed in again (or out): follow it.
+      if (s !== 'signedOut' && this.store.syncState === 'signedOut') this.kick('resume');
+    };
+    this.unlisten = this.env.listen((kind) => {
+      if (kind === 'offline') {
+        this.store.setSyncState('offline', true);
+        return;
+      }
+      this.kick(kind);
+    });
+    this.schedule(0);
+  }
+
+  stop(): void {
+    this.started = false;
+    this.unlisten?.();
+    this.unlisten = null;
+    this.clearTimer();
+    this.store.onLocalChange = null;
+    this.store.onHello = null;
+    this.store.onRemoteState = null;
+  }
+
+  /** Reacts to a trigger by scheduling a cycle soon. */
+  kick(reason: 'mutation' | 'online' | 'focus' | 'visible' | 'resume'): void {
+    if (!this.started) return;
+    if (this.store.syncState === 'signedOut' && reason !== 'resume') return;
+    if (reason === 'mutation') {
+      // While backing off from failures, don't hammer the server on every edit.
+      if (this.attempt > 0 && this.timer) return;
+      this.schedule(DEBOUNCE_MS);
+      return;
+    }
+    if (reason === 'online' || reason === 'resume') this.attempt = 0;
+    this.schedule(reason === 'online' || reason === 'resume' ? 0 : 50);
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== null) this.env.clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  /** Arms the single timer, keeping an earlier one. */
+  private schedule(ms: number): void {
+    if (!this.started) return;
+    const at = this.env.now() + ms;
+    if (this.timer !== null && this.timerAt <= at) return;
+    this.clearTimer();
+    this.timerAt = at;
+    this.timer = this.env.setTimeout(() => {
+      this.timer = null;
+      void this.syncNow({ quiet: true, poll: true });
+    }, ms);
+  }
+
+  /** Runs one cycle now. Resolves when it is done (never rejects). */
+  syncNow(opts: { quiet?: boolean; poll?: boolean } = {}): Promise<void> {
+    if (this.running) {
+      this.dirty = true;
+      return this.running;
+    }
+    this.clearTimer(); // a cycle is starting; it re-arms the timer when it ends
+    const p = (async () => {
+      try {
+        do {
+          this.dirty = false;
+          await this.runOnce(opts);
+        } while (this.dirty && this.store.syncState === 'synced');
+      } finally {
+        this.running = null;
+      }
+    })();
+    this.running = p;
+    return p;
+  }
+
+  private async runOnce(opts: { quiet?: boolean; poll?: boolean }): Promise<void> {
+    if (this.store.syncState === 'signedOut' && opts.poll) return;
+    if (opts.poll && !this.env.isVisible()) {
+      // Hidden tabs sit out; the visibility trigger catches up.
+      this.schedule(POLL_MS);
+      return;
+    }
+    const ran = await this.env.withLock(!opts.poll, async () => {
+      await this.cycle(opts.quiet === true);
+    });
+    if (!ran) {
+      // Another tab is syncing; check back later.
+      this.schedule(POLL_MS);
+    }
+  }
+
+  private async cycle(quiet: boolean): Promise<void> {
+    const store = this.store;
+    await store.reloadFromDb();
+    if (!this.env.isOnline()) {
+      store.setSyncState('offline');
+      this.schedule(POLL_MS);
+      return;
+    }
+    if (!(quiet && store.pendingCount === 0 && store.getStatus().lastSyncedAt)) {
+      store.setSyncState('syncing');
+    }
+    try {
+      // A pull can send ops back to pending (server reset) and a local edit can land mid-cycle: go again.
+      for (let i = 0; i < 3; i++) {
+        await this.push();
+        await this.pull();
+        if (store.pendingOps(1).length === 0) break;
+      }
+      await this.refreshSettings();
+      await store.setLastSynced(new Date(this.env.now()).toISOString());
+      this.attempt = 0;
+      store.setSyncState('synced');
+      this.schedule(POLL_MS);
+    } catch (e) {
+      await this.fail(e);
+    }
+  }
+
+  private async fail(e: unknown): Promise<void> {
+    let state: SyncState = 'error';
+    if (e instanceof NetworkError) state = 'offline';
+    else if (e instanceof UnauthorizedError) {
+      state = 'signedOut';
+      try {
+        const me = await this.api.me();
+        // A session that is fine (or no password at all) means the 401 was transient.
+        if (me.authenticated) state = 'error';
+      } catch (e2) {
+        if (e2 instanceof NetworkError) state = 'offline';
+      }
+    } else if (!(e instanceof HttpStatusError)) {
+      console.error('[kaam] sync failed', e);
+    }
+    this.store.setSyncState(state);
+    if (state === 'signedOut') return; // stays stopped until sign-in
+    this.schedule(backoffDelay(this.attempt++, this.env.rand));
+  }
+
+  private async push(): Promise<void> {
+    const store = this.store;
+    for (;;) {
+      const ops = store.pendingOps(PUSH_BATCH);
+      if (ops.length === 0) return;
+      const ids = ops.map((o) => o.opId);
+      ids.forEach((id) => store.inflight.add(id));
+      let res;
+      try {
+        res = await this.api.push(ops);
+      } finally {
+        ids.forEach((id) => store.inflight.delete(id));
+      }
+      const sent = new Set(ids);
+      const applied = res.applied.filter((id) => sent.has(id));
+      const rejected = res.rejected.filter((r) => sent.has(r.opId));
+      // Never adopt res.cursor as the pull cursor: it would skip other devices' changes.
+      await store.markSent(applied, res.cursor);
+      await store.reject(rejected);
+      if (applied.length + rejected.length === 0) {
+        throw new HttpStatusError(502, 'server accepted none of the pushed operations');
+      }
+    }
+  }
+
+  private async pull(): Promise<void> {
+    const store = this.store;
+    let cursor = store.cursor;
+    let replace = false;
+    let restarted = false;
+    for (;;) {
+      const resp = await this.api.pull(cursor);
+      const otherDb = store.instanceId !== null && resp.instanceId !== store.instanceId;
+      if ((resp.reset || otherDb) && !replace) {
+        if (restarted) throw new HttpStatusError(502, 'server keeps asking for a reset');
+        // The server is behind us or is a different database: start over, keeping the outbox.
+        replace = true;
+        restarted = true;
+        cursor = 0;
+        continue;
+      }
+      await store.applyPull(resp, replace);
+      replace = false;
+      cursor = resp.cursor;
+      if (!resp.more) return;
+    }
+  }
+
+  private async refreshSettings(): Promise<void> {
+    const s = this.store;
+    if (s.getSettings() && this.env.now() - s.settingsAt < SETTINGS_TTL_MS) return;
+    try {
+      await s.setSettings(await this.api.settings());
+    } catch (e) {
+      if (e instanceof UnauthorizedError) throw e;
+      /* settings are optional */
+    }
+  }
+
+  /** Signs in and resumes syncing. Throws Error('wrong password') or a network error. */
+  async login(password: string): Promise<void> {
+    try {
+      await this.api.login(password);
+    } catch (e) {
+      if (e instanceof UnauthorizedError) throw new Error('Wrong password');
+      if (e instanceof HttpStatusError && e.status === 429) {
+        throw new Error('Too many attempts. Try again later.');
+      }
+      if (e instanceof NetworkError) throw new Error('Cannot reach the server');
+      throw e;
+    }
+    this.store.setSyncState('syncing');
+    this.attempt = 0;
+    await this.syncNow();
+  }
+}
