@@ -8,20 +8,20 @@
 .content {
   flex: 1;
   min-height: 0;
+}
+.scroll {
   overflow-y: auto;
+  padding-top: env(safe-area-inset-top);
   padding-bottom: calc(84px + 84px);
+}
+.fixed {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 .fab {
   position: fixed;
   right: 20px;
   bottom: calc(62px + max(22px, env(safe-area-inset-bottom)) + 20px);
   z-index: 11;
-}
-
-.statusBar {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  padding: max(6px, env(safe-area-inset-top)) 16px 4px;
-  min-height: 24px;
 }

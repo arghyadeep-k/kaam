@@ -15,17 +15,18 @@ body {
 button,
 input,
 select,
-textare::placeholder {
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+::placeholder {
   color: var(--muted);
   opacity: 1;
 }
 
 a {
   font: inherit;
-  color: inherit;
-}
-
-a {
   color: inherit;
 }
 

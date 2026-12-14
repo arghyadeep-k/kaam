@@ -1,0 +1,111 @@
+.row {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+}
+.divider {
+  border-top: 1px solid var(--divider);
+}
+.fg {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--surface);
+  touch-action: pan-y;
+  transition: transform 180ms ease-out;
+}
+.card .fg {
+  padding: 12px 14px;
+}
+.agenda .fg {
+  padding: 10px 12px;
+}
+.dragging {
+  transition: none;
+}
+.check {
+  position: relative;
+  margin-top: 1px;
+}
+/* A 44px touch target around the 24px box. */
+.check::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+.body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agenda .body {
+  gap: 5px;
+}
+.title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.actionDelete,
+.actionDone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--white);
+}
+.actionDelete {
+  right: 0;
+  width: 88px;
+  background: var(--danger);
+  justify-content: center;
+}
+.deleteBtn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.actionDone {
+  left: 0;
+  right: 0;
+  padding-left: 18px;
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fg {
+    transition: none;
+  }
+}

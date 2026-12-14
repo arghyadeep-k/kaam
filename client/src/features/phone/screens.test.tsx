@@ -1,0 +1,245 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { addDays, todayISO } from '@kaam/shared';
+import { createList, createTask, saveSmartList } from '../../data';
+import { DEFAULT_FILTER } from '@kaam/shared';
+import { CalendarScreen } from './CalendarScreen';
+import { ListsScreen } from './ListsScreen';
+import { TagsScreen } from './TagsScreen';
+import { TodayScreen } from './TodayScreen';
+import { renderPhone } from './testUtils';
+
+const today = todayISO();
+
+describe('TodayScreen', () => {
+  const seed = async () => {
+    await createTask({ title: 'Late one', dueDate: addDays(today, -2), tagNames: ['home'] });
+    await createTask({ title: 'Do now', dueDate: today, tagNames: ['homelab'] });
+    await createTask({ title: 'Tomorrow thing', dueDate: addDays(today, 1), tagNames: ['home'] });
+    await createTask({ title: 'This week', dueDate: addDays(today, 4) });
+    await createTask({ title: 'Far away', dueDate: addDays(today, 20) });
+    await createTask({ title: 'Undated' });
+  };
+
+  it('groups overdue, today, tomorrow and this week; leaves out later and undated tasks', async () => {
+    await renderPhone(<TodayScreen />, '/today', seed);
+    await screen.findByText('Do now');
+    const groups = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'));
+    expect(groups).toEqual(['Overdue', 'Today', 'Tomorrow', 'This week']);
+    expect(screen.queryByText('Far away')).not.toBeInTheDocument();
+    expect(screen.queryByText('Undated')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument();
+  });
+
+  it('tag chips filter the list through the URL, All clears it', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<TodayScreen />, '/today', seed);
+    await screen.findByText('Do now');
+    const chips = screen.getByRole('group', { name: 'Filter by tag' });
+    expect(within(chips).getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(chips).getByRole('button', { name: '#home' }));
+    await waitFor(() => expect(screen.queryByText('Do now')).not.toBeInTheDocument());
+    expect(screen.getByText('Late one')).toBeInTheDocument();
+    expect(screen.getByText('Tomorrow thing')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/today?tags=home');
+    expect(within(chips).getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await user.click(within(chips).getByRole('button', { name: '#homelab' }));
+    await screen.findByText('Do now');
+    await user.click(within(chips).getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/today$/));
+  });
+
+  it('shows the empty copy for a filter with no matches', async () => {
+    await renderPhone(<TodayScreen />, '/today?tags=home&mode=all', async () => {
+      await createTask({ title: 'Only work', dueDate: today, tagNames: ['work'] });
+      await createTask({ title: 'x', tagNames: ['home'] });
+    });
+    expect(await screen.findByText('Nothing matches these tags')).toBeInTheDocument();
+    expect(
+      screen.getByText('Try matching any tag instead of all, or clear the filter.'),
+    ).toBeInTheDocument();
+  });
+
+  it('the checkbox toggles done and keeps the row (done today stays visible)', async () => {
+    const user = userEvent.setup();
+    const { store } = await renderPhone(<TodayScreen />, '/today', seed);
+    await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Do now' }));
+    await screen.findByRole('checkbox', { name: 'Mark not done: Do now' });
+    expect(store.getDataset().tasks.find((t) => t.title === 'Do now')?.done).toBe(true);
+  });
+
+  it('opens the filter with the current params', async () => {
+    await renderPhone(<TodayScreen />, '/today?tags=home&mode=all', seed);
+    expect(screen.getByRole('link', { name: 'Filter by tags and lists' })).toHaveAttribute(
+      'href',
+      '/filter?tags=home&mode=all',
+    );
+  });
+});
+
+describe('CalendarScreen', () => {
+  const seed = async () => {
+    await createTask({ title: 'On the day', dueDate: addDays(today, 2) });
+    await createTask({ title: 'Today task', dueDate: today });
+  };
+
+  it('selecting a day fills the agenda sheet and the Add button presets that day', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<CalendarScreen />, '/calendar', seed);
+    await screen.findByText('Today task');
+    expect(screen.getByText('1 open of 1')).toBeInTheDocument();
+    const target = addDays(today, 2);
+    const day = Number(target.slice(8));
+    const month = target.slice(0, 7) === today.slice(0, 7);
+    if (month) {
+      await user.click(
+        screen.getByRole('button', { name: new RegExp(`^[A-Za-z]+ ${day}, 1 task$`) }),
+      );
+      await screen.findByText('On the day');
+      expect(screen.queryByText('Today task')).not.toBeInTheDocument();
+    }
+    await user.click(screen.getByRole('button', { name: 'Add task on selected day' }));
+    expect(await screen.findByRole('dialog', { name: 'Add task' })).toBeInTheDocument();
+    if (month) expect(screen.getByText(/^Due /)).toBeInTheDocument();
+  });
+
+  it('shows the empty agenda copy for an empty day', async () => {
+    await renderPhone(<CalendarScreen />, `/calendar?day=${addDays(today, 3)}`, seed);
+    expect(await screen.findByText('No tasks on this day. Tap + to add one.')).toBeInTheDocument();
+  });
+
+  it('month buttons change the month in the URL', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<CalendarScreen />, '/calendar?month=2026-12&day=2026-12-14', seed);
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('month=2027-01');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('January 2027');
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('November 2026');
+  });
+
+  it('Week shows 7 days and Agenda lists the days with tasks', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<CalendarScreen />, '/calendar', seed);
+    await user.click(screen.getByRole('button', { name: 'Week' }));
+    const grid = screen.getByTestId('calendar-grid');
+    expect(within(grid).getAllByRole('button')).toHaveLength(7);
+    await user.click(screen.getByRole('button', { name: 'Agenda' }));
+    const agenda = await screen.findByRole('region', { name: 'Agenda' });
+    expect(within(agenda).getAllByRole('heading', { level: 3 })).toHaveLength(2);
+  });
+});
+
+describe('ListsScreen', () => {
+  it('lists the lists with counts, smart lists and Settings', async () => {
+    await renderPhone(<ListsScreen />, '/lists', async () => {
+      const id = await createList('Errands');
+      await createTask({ title: 'A', listId: id });
+      await createTask({ title: 'B' });
+      await saveSmartList('Everything', DEFAULT_FILTER);
+    });
+    const inbox = await screen.findByRole('link', { name: /^Inbox/ });
+    expect(inbox).toHaveTextContent('1');
+    expect(screen.getByRole('link', { name: /^Errands/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/lists?view=list:'),
+    );
+    expect(screen.getByRole('link', { name: /^Everything/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('?view=smart:'),
+    );
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+    expect(screen.queryByRole('button', { name: 'Options for Inbox' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Options for Errands' })).toBeInTheDocument();
+  });
+
+  it('shows filtered tasks with a Clear filter action', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<ListsScreen />, '/lists?tags=home', async () => {
+      await createTask({ title: 'Home thing', tagNames: ['home'] });
+      await createTask({ title: 'Other' });
+    });
+    expect(await screen.findByRole('heading', { name: 'Filtered tasks' })).toBeInTheDocument();
+    expect(screen.getByText('Home thing')).toBeInTheDocument();
+    expect(screen.queryByText('Other')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/lists$/);
+  });
+
+  it('renames and deletes a list through its menu', async () => {
+    const user = userEvent.setup();
+    const { store } = await renderPhone(<ListsScreen />, '/lists', async () => {
+      await createList('Old name');
+    });
+    await user.click(await screen.findByRole('button', { name: 'Options for Old name' }));
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const input = await screen.findByLabelText('Name');
+    await user.clear(input);
+    await user.type(input, 'New name');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await screen.findByRole('link', { name: /^New name/ });
+    await user.click(screen.getByRole('button', { name: 'Options for New name' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(store.getDataset().lists.filter((l) => l.name === 'New name')).toHaveLength(0),
+    );
+  });
+});
+
+describe('TagsScreen', () => {
+  it('lists tags with counts and links to Today filtered by the tag', async () => {
+    await renderPhone(<TagsScreen />, '/tags', async () => {
+      await createTask({ title: 'A', tagNames: ['home'] });
+      await createTask({ title: 'B', tagNames: ['home'] });
+    });
+    const link = await screen.findByRole('link', { name: /^#home/ });
+    expect(link).toHaveAttribute('href', '/today?tags=home');
+    expect(link).toHaveTextContent('2');
+  });
+
+  it('renames a tag and changes its colour from the edit sheet', async () => {
+    const user = userEvent.setup();
+    const { store } = await renderPhone(<TagsScreen />, '/tags', async () => {
+      await createTask({ title: 'A', tagNames: ['home'] });
+    });
+    await user.click(await screen.findByRole('button', { name: 'Edit #home' }));
+    const input = await screen.findByLabelText('Name');
+    await user.clear(input);
+    await user.type(input, 'house');
+    await user.click(screen.getByRole('radio', { name: '#7C3AED' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(store.getDataset().tags[0]).toMatchObject({ name: 'house', color: '#7C3AED' }),
+    );
+    await screen.findByRole('link', { name: /^#house/ });
+  });
+
+  it('deletes a tag after confirming', async () => {
+    const user = userEvent.setup();
+    const { store } = await renderPhone(<TagsScreen />, '/tags', async () => {
+      await createTask({ title: 'A', tagNames: ['gone'] });
+    });
+    await user.click(await screen.findByRole('button', { name: 'Edit #gone' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete tag' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(store.getDataset().tags).toHaveLength(0));
+  });
+
+  it('creates a new tag', async () => {
+    const user = userEvent.setup();
+    const { store } = await renderPhone(<TagsScreen />, '/tags');
+    await user.click(screen.getByRole('button', { name: 'New tag' }));
+    await user.type(await screen.findByLabelText('Name'), 'fresh');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(store.getDataset().tags.map((t) => t.name)).toEqual(['fresh']));
+  });
+});

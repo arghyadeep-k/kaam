@@ -1,14 +1,18 @@
 import type { ReactNode } from 'react';
 import { createBrowserRouter, Navigate, Outlet, useLocation, type RouteObject } from 'react-router';
-import { Fab } from '../components';
-import { PhoneShell } from './PhoneShell';
-import { Placeholder } from './Placeholder';
 import { layoutRedirect } from './layoutRedirect';
 import { useIsPhone } from './useMediaQuery';
 import { ComponentGallery } from './ComponentGallery';
 import { CalendarPage } from '../features/desktop/CalendarPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { TasksPage } from '../features/desktop/TasksPage';
+import {
+  CalendarScreen,
+  FilterScreen,
+  ListsScreen,
+  TagsScreen,
+  TodayScreen,
+} from '../features/phone';
 
 /** The data-layer debug page exists in dev and in the e2e build only. */
 const devRoutes: RouteObject[] =
@@ -35,14 +39,6 @@ function Screen({ desktop, phone }: ScreenProps) {
   return isPhone ? phone : desktop;
 }
 
-function PhonePlaceholder({ title, note, fab }: { title: string; note: string; fab?: boolean }) {
-  return (
-    <PhoneShell fab={fab ? <Fab aria-label="Add task" /> : undefined}>
-      <Placeholder title={title} note={note} />
-    </PhoneShell>
-  );
-}
-
 export const routes: RouteObject[] = [
   {
     element: <Outlet />,
@@ -57,55 +53,23 @@ export const routes: RouteObject[] = [
       },
       {
         path: '/calendar',
-        element: (
-          <Screen
-            desktop={<CalendarPage />}
-            phone={
-              <PhonePlaceholder
-                title="Calendar"
-                note="Phone Calendar screen goes here (Phase 4)."
-              />
-            }
-          />
-        ),
+        element: <Screen desktop={<CalendarPage />} phone={<CalendarScreen />} />,
       },
       {
         path: '/today',
-        element: (
-          <Screen
-            phone={
-              <PhonePlaceholder title="Today" note="Phone Today screen goes here (Phase 4)." fab />
-            }
-          />
-        ),
+        element: <Screen phone={<TodayScreen />} />,
       },
       {
         path: '/lists',
-        element: (
-          <Screen
-            phone={
-              <PhonePlaceholder title="Lists" note="Phone Lists screen goes here (Phase 4)." />
-            }
-          />
-        ),
+        element: <Screen phone={<ListsScreen />} />,
       },
       {
         path: '/filter',
-        element: (
-          <Screen
-            phone={
-              <PhonePlaceholder title="Filter" note="Phone Filter sheet goes here (Phase 4)." />
-            }
-          />
-        ),
+        element: <Screen phone={<FilterScreen />} />,
       },
       {
         path: '/tags',
-        element: (
-          <Screen
-            phone={<PhonePlaceholder title="Tags" note="Phone Tags screen goes here (Phase 4)." />}
-          />
-        ),
+        element: <Screen phone={<TagsScreen />} />,
       },
       { path: '/settings', element: <SettingsPage /> },
       { path: '/dev/components', element: <ComponentGallery /> },
