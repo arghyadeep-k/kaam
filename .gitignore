@@ -10,3 +10,6 @@ test-results
 *.db-*
 .env
 .env.local
+
+# Claude Code agent worktrees
+.claude/
