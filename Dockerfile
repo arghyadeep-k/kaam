@@ -48,7 +48,7 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/server/package.json ./server/package.json
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/client/dist ./client/dist
-# No KAAM_PASSWORD default on purpose: the server refuses to start without one.
+# No admin credentials are baked in: the first account comes from KAAM_ADMIN_USERNAME / KAAM_ADMIN_PASSWORD at run time.
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
 USER node
