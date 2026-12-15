@@ -1,6 +1,6 @@
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addDays, todayISO } from '@kaam/shared';
 import { createList, createTask, saveSmartList, setDone, useLingerIds } from '../../data';
 import { DEFAULT_FILTER } from '@kaam/shared';
@@ -11,6 +11,9 @@ import { TodayScreen } from './TodayScreen';
 import { renderPhone } from './testUtils';
 
 const today = todayISO();
+
+// Linger tests wait ~2.2s per row; keep headroom over vitest's 5s default under full-suite load.
+vi.setConfig({ testTimeout: 20_000 });
 
 describe('TodayScreen', () => {
   const seed = async () => {
@@ -114,10 +117,11 @@ describe('TodayScreen', () => {
     });
     await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Only one' }));
     await waitFor(() => expect(screen.queryByText('Only one')).not.toBeInTheDocument(), {
-      timeout: 4000,
+      timeout: 8000,
     });
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add task' })),
+    await waitFor(
+      () => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add task' })),
+      { timeout: 3000 },
     );
   });
 
@@ -127,7 +131,7 @@ describe('TodayScreen', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Late one' }));
     await user.click(document.body);
     await waitFor(() => expect(screen.queryByText('Late one')).not.toBeInTheDocument(), {
-      timeout: 4000,
+      timeout: 8000,
     });
     await new Promise((r) => setTimeout(r, 300));
     expect(document.activeElement).toBe(document.body);
@@ -138,7 +142,7 @@ describe('TodayScreen', () => {
     await renderPhone(<TodayScreen />, '/today', seed);
     await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Late one' }));
     await waitFor(() => expect(screen.queryByText('Late one')).not.toBeInTheDocument(), {
-      timeout: 4000,
+      timeout: 8000,
     });
     await waitFor(() =>
       expect(document.activeElement).toBe(
