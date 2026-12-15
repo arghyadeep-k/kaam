@@ -1,0 +1,32 @@
+{
+  "instanceId": "f44533c534a0a55babe5dd9616f9c31f",
+  "seq": 63,
+  "feedToken": "G6xFuWoJZfMMsxETIZUwzk3DUyOEvgK0",
+  "tasks": [
+    "Book car service",
+    "Draft Q1 on-call rotation",
+    "Migrated: buy stamps",
+    "Migrated: weekly review",
+    "Migrated: weekly review",
+    "Oat milk, coffee beans, eggs",
+    "Patch the hypervisor host",
+    "Pay electric bill",
+    "Pay internet bill",
+    "Pick up dry cleaning",
+    "Quarterly access review",
+    "Renew TLS certs on the reverse proxy",
+    "Renew domain names",
+    "Replace furnace filter",
+    "Reply to landlord about lease renewal",
+    "Return library books",
+    "Review incident postmortem draft",
+    "Rotate offsite backup drive",
+    "Sort garage shelves",
+    "Try a new DNS blocklist",
+    "Wrap holiday gifts"
+  ],
+  "taskCount": 21,
+  "tagCount": 8,
+  "listCount": 5,
+  "appliedOps": 63
+}

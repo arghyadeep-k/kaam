@@ -12,7 +12,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-export const PASSWORD = 'test-pass';
+export const PASSWORD = 'test-pass-12345';
 const root = resolve(import.meta.dirname, '..');
 
 function freePort(): Promise<number> {
@@ -50,7 +50,8 @@ async function startServer(): Promise<{ server: TestServer; stop: () => Promise<
     env: {
       ...process.env,
       KAAM_DB: join(dir, 'kaam.db'),
-      KAAM_PASSWORD: PASSWORD,
+      KAAM_ADMIN_USERNAME: 'admin',
+      KAAM_ADMIN_PASSWORD: PASSWORD,
       KAAM_SEED: '1',
       KAAM_PORT: String(port),
       KAAM_HOST: '127.0.0.1',

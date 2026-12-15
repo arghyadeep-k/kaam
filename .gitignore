@@ -8,6 +8,7 @@ playwright-report
 test-results
 *.db
 *.db-*
+!server/test-fixtures/*.db
 .env
 .env.local
 

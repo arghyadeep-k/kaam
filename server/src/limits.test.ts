@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { json, makeServer } from './testkit';
+import { json, makeServer, TEST_PASSWORD } from './testkit';
 
 function chunked(totalBytes: number, chunk = 64 * 1024): RequestInit {
   let sent = 0;
@@ -22,7 +22,7 @@ function chunked(totalBytes: number, chunk = 64 * 1024): RequestInit {
 
 describe('request body limits', () => {
   it('refuses an oversized login by Content-Length alone, without reading the body', async () => {
-    const { app } = makeServer({ password: 'pw', insecureNoAuth: false });
+    const { raw: app } = makeServer();
     let pulled = false;
     // highWaterMark 0: the stream is pulled only when somebody actually reads it.
     const body = new ReadableStream<Uint8Array>(
@@ -44,14 +44,17 @@ describe('request body limits', () => {
   });
 
   it('cuts off a chunked oversized login body', async () => {
-    const { app } = makeServer({ password: 'pw', insecureNoAuth: false });
+    const { raw: app } = makeServer();
     const res = await app.request('/api/auth/login', chunked(1024 * 1024));
     expect(res.status).toBe(413);
   });
 
   it('still accepts a normal login', async () => {
-    const { app } = makeServer({ password: 'pw', insecureNoAuth: false });
-    const res = await app.request('/api/auth/login', json({ password: 'pw' }));
+    const { raw: app } = makeServer();
+    const res = await app.request(
+      '/api/auth/login',
+      json({ username: 'tester', password: TEST_PASSWORD }),
+    );
     expect(res.status).toBe(200);
   });
 
