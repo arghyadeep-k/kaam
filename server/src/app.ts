@@ -28,13 +28,19 @@ import {
   type AuthContext,
   type UserRow,
 } from './auth';
-import { configError, MIN_CLIENT_VERSION, VERSION, type Config } from './config';
+import { MIN_CLIENT_VERSION, VERSION, type Config } from './config';
 import { corsMiddleware } from './cors';
 import { crudRoutes, loadViews } from './crud';
 import type { Db } from './db';
 import { body, HttpError } from './http';
-import { originGuard } from './origin';
-import { createHasher, type Hasher } from './passwords';
+import { originGuard, requireJson } from './origin';
+import {
+  createHasher,
+  DEFAULT_HASH_LIMITS,
+  limitHasher,
+  type HashLimits,
+  type Hasher,
+} from './passwords';
 import { forwarded } from './proxy';
 import { mountStatic, securityHeaders } from './static';
 import type { Store } from './store';
@@ -56,6 +62,8 @@ export interface AppOptions {
   stores?: UserStores;
   /** Defaults to scrypt with the production parameters. */
   hasher?: Hasher;
+  /** Cap on parallel password hashes and on how many may wait (default 4 and 64). */
+  hashLimits?: HashLimits;
 }
 
 export interface Env {
@@ -100,10 +108,10 @@ export function createServer({
   config,
   now = () => new Date(),
   stores = new UserStores({ dir: config.usersDir, now }),
-  hasher = createHasher(),
+  hasher: baseHasher = createHasher(),
+  hashLimits = DEFAULT_HASH_LIMITS,
 }: AppOptions): Server {
-  const problem = configError(config);
-  if (problem) throw new Error(problem);
+  const hasher = limitHasher(baseHasher, hashLimits);
   const clock = () => now().getTime();
   const accounts = new Accounts({ db: authDb, stores, hasher, now: clock, seed: config.seed });
 
@@ -121,7 +129,8 @@ export function createServer({
   });
 
   app.use('*', corsMiddleware(config.corsOrigins));
-  app.use('*', originGuard({ trustProxy: config.trustProxy }));
+  app.use('*', originGuard({ trustProxy: config.trustProxy, corsOrigins: config.corsOrigins }));
+  app.use('*', requireJson);
 
   // Body size limits, before any handler reads a body. Account routes are tiny; sync keeps its own
   // 5 MB limit below (the generic limit skips it so the two never nest).
@@ -135,7 +144,7 @@ export function createServer({
   });
 
   const onError = (err: Error, c: Context) => {
-    if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+    if (err instanceof HttpError) return c.json({ error: err.message }, err.status, err.headers);
     console.error(err);
     return c.json({ error: 'internal server error' }, 500);
   };
@@ -242,20 +251,27 @@ export function createServer({
     );
     const legacy = b.username === undefined;
     const username = b.username === undefined ? null : normalizeUsername(b.username);
-    const userKey = `u:${username ?? '\0legacy-admin'}`;
+    // The deprecated password-only login shares the limit of the admin account it signs into.
+    const userKey = `u:${username ?? accounts.bootstrapAdmin()?.username ?? '\0no-admin'}`;
     if (loginIpLimiter.blocked(ip) || loginUserLimiter.blocked(userKey)) {
       retryLater(c, LOGIN_WINDOW_MS, 'login attempts');
     }
+    // Reserve the attempt BEFORE the slow hash, or a burst of parallel requests would all pass the
+    // check above. A success gives the address back and clears the username; a server-side
+    // failure (503) is not the caller's failed guess, so both are given back.
+    loginIpLimiter.recordFailure(ip);
+    loginUserLimiter.recordFailure(userKey);
     const remember = b.remember ?? legacy;
-    const r = await accounts.login(username, b.password, {
-      remember,
-      label: labelOf(c, b.label),
-    });
-    if (!r) {
-      loginIpLimiter.recordFailure(ip);
-      loginUserLimiter.recordFailure(userKey);
-      throw new HttpError(401, 'invalid username or password');
+    let r;
+    try {
+      r = await accounts.login(username, b.password, { remember, label: labelOf(c, b.label) });
+    } catch (e) {
+      loginIpLimiter.undo(ip);
+      loginUserLimiter.undo(userKey);
+      throw e;
     }
+    if (!r) throw new HttpError(401, 'invalid username or password');
+    loginIpLimiter.undo(ip);
     loginUserLimiter.reset(userKey);
     return authResult(c, r, remember);
   });
@@ -305,11 +321,19 @@ export function createServer({
     const { user } = c.var.auth;
     const key = `u:${user.username}`;
     if (loginUserLimiter.blocked(key)) retryLater(c, LOGIN_WINDOW_MS, 'attempts');
-    if (!(await hasher.verify(password, user.pw_hash))) {
-      loginUserLimiter.recordFailure(key);
+    loginUserLimiter.recordFailure(key); // reserved before the slow hash, as for login
+    let ok: boolean;
+    try {
+      ok = await hasher.verify(password, user.pw_hash);
+    } catch (e) {
+      loginUserLimiter.undo(key);
+      throw e;
+    }
+    if (!ok) {
       // 403, not 401: the session itself is fine, so a client must not treat it as signed out.
       throw new HttpError(403, 'the password is incorrect');
     }
+    loginUserLimiter.undo(key);
   };
 
   app.delete('/api/auth/me', async (c) => {
@@ -343,14 +367,19 @@ export function createServer({
     return c.json({ ok: true });
   });
 
-  // The user's store, resolved per request (databases are opened lazily and may be evicted).
-  const storeOf = (c: Context<Env>): Store => accounts.storeFor(c.var.auth.user.id);
+  // The user's store is borrowed only for the synchronous work that needs it, and always AFTER
+  // any request body has been read: an account deleted while a slow upload was in flight is then
+  // refused (401) instead of having its database file recreated.
+  const withStore = <T>(c: Context<Env>, fn: (store: Store) => T): T =>
+    accounts.withStore(c.var.auth.user.id, fn);
 
   // ---------- sync ----------
   app.get('/api/sync', (c) => {
     const raw = c.req.query('cursor') ?? '0';
     if (!/^\d{1,15}$/.test(raw)) throw new HttpError(400, 'cursor must be a non-negative integer');
-    return c.json({ ...storeOf(c).pull(Number(raw)), userId: c.var.auth.user.id });
+    return withStore(c, (store) =>
+      c.json({ ...store.pull(Number(raw)), userId: c.var.auth.user.id }),
+    );
   });
 
   app.post(
@@ -364,7 +393,7 @@ export function createServer({
       if (ops.length > MAX_PUSH_OPS) {
         throw new HttpError(413, `at most ${MAX_PUSH_OPS} ops per request`);
       }
-      const res: PushResponse = storeOf(c).applyOps(ops);
+      const res: PushResponse = withStore(c, (store) => store.applyOps(ops));
       return c.json(res);
     },
   );
@@ -375,25 +404,41 @@ export function createServer({
     feedToken: store.feedToken,
     feedPath: '/feeds/tasks.ics',
   });
-  app.get('/api/settings', (c) => c.json(settings(storeOf(c))));
-  app.post('/api/settings/feed-token/rotate', (c) => {
-    const store = storeOf(c);
-    accounts.setFeedToken(c.var.auth.user.id, store.rotateFeedToken());
-    return c.json(settings(store));
-  });
+  app.get('/api/settings', (c) => withStore(c, (store) => c.json(settings(store))));
+  app.post('/api/settings/feed-token/rotate', (c) =>
+    withStore(c, (store) => {
+      accounts.rotateFeedToken(c.var.auth.user.id, store);
+      return c.json(settings(store));
+    }),
+  );
 
   // ---------- CRUD (one router per open store) ----------
   const crud = new WeakMap<Store, Hono>();
-  app.all('/api/*', (c) => {
-    const store = storeOf(c);
-    let router = crud.get(store);
-    if (!router) {
-      router = new Hono().route('/api', crudRoutes(store));
-      router.onError(onError);
-      router.notFound(notFound);
-      crud.set(store, router);
+  app.all('/api/*', async (c) => {
+    // Read the body first (the generic limit already applied), then borrow the store.
+    const raw = c.req.raw;
+    const hasBody = raw.method !== 'GET' && raw.method !== 'HEAD';
+    const req = hasBody
+      ? new Request(raw.url, {
+          method: raw.method,
+          headers: raw.headers,
+          body: await c.req.arrayBuffer(),
+        })
+      : raw;
+    const userId = c.var.auth.user.id;
+    const store = accounts.stores.acquire(userId);
+    try {
+      let router = crud.get(store);
+      if (!router) {
+        router = new Hono().route('/api', crudRoutes(store));
+        router.onError(onError);
+        router.notFound(notFound);
+        crud.set(store, router);
+      }
+      return await router.fetch(req);
+    } finally {
+      accounts.stores.release(userId);
     }
-    return router.fetch(c.req.raw);
   });
 
   // ---------- calendar feed (token-protected, outside /api) ----------
@@ -401,8 +446,9 @@ export function createServer({
     const token = c.req.query('token') ?? '';
     const owner = token ? accounts.userByFeedToken(token) : undefined;
     if (!owner) return c.json({ error: 'not found' }, 404);
-    const store = accounts.storeFor(owner.id);
-
+    return accounts.withStore(owner.id, (store) => feed(c, store));
+  });
+  const feed = (c: Context, store: Store) => {
     const wanted = [
       ...new Set((c.req.query('tags') ?? '').split(',').map(normalizeTagName).filter(Boolean)),
     ];
@@ -439,7 +485,7 @@ export function createServer({
       'Content-Type': 'text/calendar; charset=utf-8',
       'Cache-Control': 'no-cache',
     });
-  });
+  };
 
   // ---------- static client (production), registered last ----------
   mountStatic(app as unknown as Hono, config.staticDir);

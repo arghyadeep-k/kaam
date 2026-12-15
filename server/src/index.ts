@@ -1,27 +1,31 @@
 import { serve } from '@hono/node-server';
 import { bootstrapAdmin, createServer } from './app';
 import { migrateLegacyDb, openAuthDb } from './authdb';
-import { configError, loadConfig } from './config';
+import { adminConfigProblem, loadConfig } from './config';
 import type { Db } from './db';
 import { createHasher } from './passwords';
 
 const config = loadConfig();
 for (const w of config.warnings) console.warn(`WARNING: ${w}`);
-const problem = configError(config);
-if (problem) {
-  console.error(`Kaam will not start: ${problem}`);
-  process.exit(1);
-}
-
+// The bootstrap settings matter only when an old database is waiting to be migrated or the
+// server has no accounts; they are checked then, not on every start.
 const hasher = createHasher();
+const adminProblem = adminConfigProblem(config);
 const admin =
-  config.adminUsername && config.adminPassword
+  !adminProblem && config.adminUsername && config.adminPassword
     ? { username: config.adminUsername, password: config.adminPassword }
     : null;
 
 let authDb: Db;
 try {
-  const m = await migrateLegacyDb(config.dbPath, config.usersDir, admin, hasher);
+  const m = await migrateLegacyDb(
+    config.dbPath,
+    config.usersDir,
+    admin,
+    hasher,
+    Date.now,
+    adminProblem,
+  );
   if (m.migrated) {
     console.log(
       `Moved the existing tasks into the account "${admin?.username}". Backup: ${m.backupPath}`,
@@ -35,6 +39,15 @@ try {
 
 const { app, accounts, stores, maintain } = createServer({ authDb, config, hasher });
 
+if (accounts.userCount() === 0 && adminProblem) {
+  console.error(`Kaam will not start: ${adminProblem}`);
+  process.exit(1);
+}
+if (accounts.userCount() > 0 && (config.adminUsername || config.adminPassword)) {
+  console.log(
+    'Accounts already exist, so KAAM_ADMIN_USERNAME / KAAM_ADMIN_PASSWORD (and KAAM_PASSWORD) are ignored.',
+  );
+}
 const created = await bootstrapAdmin(accounts, config);
 if (created) console.log(`Created the admin account "${created.username}".`);
 if (accounts.userCount() === 0) {

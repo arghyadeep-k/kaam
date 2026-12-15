@@ -16,7 +16,7 @@ import type { UserRow, Accounts } from './auth';
 import { openAuthDb } from './authdb';
 import type { Config } from './config';
 import type { Db } from './db';
-import { createHasher, type Hasher } from './passwords';
+import { createHasher, type HashLimits, type Hasher } from './passwords';
 import type { Store } from './store';
 import { UserStores } from './userstores';
 
@@ -35,6 +35,8 @@ export function testConfig(over: Partial<Config> = {}): Config {
     usersDir: '',
     adminUsername: null,
     adminPassword: null,
+    adminUsernameVar: 'KAAM_ADMIN_USERNAME',
+    adminPasswordVar: 'KAAM_ADMIN_PASSWORD',
     signups: 'closed',
     corsOrigins: [],
     serverName: 'test-server',
@@ -108,6 +110,7 @@ export interface ServerOptions {
   hasher?: Hasher;
   /** Use this database for the default user (a restored snapshot). */
   adoptDb?: Db;
+  hashLimits?: HashLimits;
 }
 
 /** A server with no accounts at all. */
@@ -121,7 +124,7 @@ export function makeBareServer(
   if (opts.dir) config.usersDir = opts.dir;
   const hasher = opts.hasher ?? createHasher(TEST_PARAMS);
   const stores = new UserStores({ dir: opts.dir ?? null, now });
-  const server = createServer({ authDb, config, now, stores, hasher });
+  const server = createServer({ authDb, config, now, stores, hasher, hashLimits: opts.hashLimits });
   const authed = (token: string): Requester => ({
     request: (input, init) => {
       const headers = new Headers(init?.headers);

@@ -229,18 +229,38 @@ describe('login', () => {
     expect(spy.dummy).not.toBe(stored);
   });
 
-  it('refuses a disabled account (403 on login, 401 on an existing token)', async () => {
+  it('treats a disabled account like a wrong password, and kills its tokens and feed', async () => {
     const s = makeServer();
     const other = s.addUser('other');
     s.accounts.setDisabled(other.user.id, true);
+    // Not 403: a correct password must not be confirmed to someone who cannot see the account list.
     const res = await login(s.raw, 'other', TEST_PASSWORD);
-    expect(res.status).toBe(403);
+    const wrong = await login(s.raw, 'other', 'definitely not it');
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual(await wrong.json());
     expect((await other.app.request('/api/tasks')).status).toBe(401);
     expect((await s.raw.request(`/feeds/tasks.ics?token=${other.store.feedToken}`)).status).toBe(
       404,
     );
     s.accounts.setDisabled(other.user.id, false);
     expect((await login(s.raw, 'other', TEST_PASSWORD)).status).toBe(200);
+  });
+
+  it('authenticate() itself refuses a disabled user, even if the sessions were not revoked', async () => {
+    const s = makeServer();
+    const other = s.addUser('other');
+    expect((await other.app.request('/api/tasks')).status).toBe(200);
+    // Flip the flag directly, bypassing setDisabled (which also revokes the sessions).
+    s.authDb.prepare('UPDATE users SET disabled = 1 WHERE id = ?').run(other.user.id);
+    expect(
+      s.authDb.prepare('SELECT revoked FROM sessions WHERE user_id = ?').get(other.user.id),
+    ).toEqual({
+      revoked: 0,
+    });
+    expect((await other.app.request('/api/tasks')).status).toBe(401);
+    expect(s.accounts.authenticate(other.token)).toBeNull();
+    s.authDb.prepare('UPDATE users SET disabled = 0 WHERE id = ?').run(other.user.id);
+    expect((await other.app.request('/api/tasks')).status).toBe(200);
   });
 
   it('accepts the deprecated password-only body for the bootstrap admin', async () => {

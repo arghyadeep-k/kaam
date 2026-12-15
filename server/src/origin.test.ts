@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configError, loadConfig } from './config';
+import { adminConfigProblem, loadConfig } from './config';
 import { json, makeServer, TEST_PASSWORD, testConfig } from './testkit';
 
 describe('configuration', () => {
@@ -9,7 +9,7 @@ describe('configuration', () => {
     expect(c.seed).toBe(false);
     expect(c.corsOrigins).toEqual([]);
     expect(c.adminUsername).toBeNull();
-    expect(configError(c)).toBeNull(); // no admin env is fine: the CLI creates the first account
+    expect(adminConfigProblem(c)).toBeNull(); // no admin env is fine: the CLI creates the first account
   });
 
   it('parses the new settings', () => {
@@ -26,24 +26,43 @@ describe('configuration', () => {
     expect(c.corsOrigins).toEqual(['https://app.example.com', 'http://localhost:5173']);
     expect(c.adminUsername).toBe('root');
     expect(c.usersDir).toBe('/srv/kaam/users');
-    expect(configError(c)).toBeNull();
+    expect(adminConfigProblem(c)).toBeNull();
     expect(loadConfig({ KAAM_CORS_ORIGINS: 'https://a.example, *' }).corsOrigins).toBe('*');
     expect(loadConfig({ KAAM_SIGNUPS: 'whatever' }).signups).toBe('closed');
   });
 
   it('needs both admin variables or neither, and they must satisfy the rules', () => {
-    expect(configError(loadConfig({ KAAM_ADMIN_USERNAME: 'root' }))).toMatch(/both/);
-    expect(configError(loadConfig({ KAAM_ADMIN_PASSWORD: 'a long enough password' }))).toMatch(
-      /both/,
-    );
+    expect(adminConfigProblem(loadConfig({ KAAM_ADMIN_USERNAME: 'root' }))).toMatch(/both/);
     expect(
-      configError(loadConfig({ KAAM_ADMIN_USERNAME: 'root', KAAM_ADMIN_PASSWORD: 'short' })),
+      adminConfigProblem(loadConfig({ KAAM_ADMIN_PASSWORD: 'a long enough password' })),
+    ).toMatch(/both/);
+    expect(
+      adminConfigProblem(loadConfig({ KAAM_ADMIN_USERNAME: 'root', KAAM_ADMIN_PASSWORD: 'short' })),
     ).toMatch(/12 or more/);
     expect(
-      configError(
+      adminConfigProblem(
         loadConfig({ KAAM_ADMIN_USERNAME: '-bad', KAAM_ADMIN_PASSWORD: 'a long enough password' }),
       ),
     ).toMatch(/Username/);
+  });
+
+  it('names the variable that was actually set when the admin settings are invalid', () => {
+    const alias = adminConfigProblem(loadConfig({ KAAM_PASSWORD: 'change-me' }));
+    expect(alias).toMatch(/KAAM_PASSWORD is not a valid admin password/);
+    expect(alias).toMatch(/12 or more/);
+    expect(alias).toMatch(/Set KAAM_ADMIN_USERNAME and KAAM_ADMIN_PASSWORD/);
+    const direct = adminConfigProblem(
+      loadConfig({ KAAM_ADMIN_USERNAME: 'root', KAAM_ADMIN_PASSWORD: 'short' }),
+    );
+    expect(direct).toMatch(/^KAAM_ADMIN_PASSWORD is not a valid admin password/);
+    expect(direct).not.toMatch(/KAAM_PASSWORD is/);
+    expect(
+      adminConfigProblem(
+        loadConfig({ KAAM_ADMIN_USERNAME: '-x', KAAM_ADMIN_PASSWORD: 'a long enough password' }),
+      ),
+    ).toMatch(/^KAAM_ADMIN_USERNAME is not a valid username/);
+    // Nothing is checked at load time: a bad value never blocks a start that does not need it.
+    expect(() => loadConfig({ KAAM_PASSWORD: 'change-me' })).not.toThrow();
   });
 
   it('treats KAAM_PASSWORD as a deprecated alias with a warning', () => {
@@ -65,8 +84,7 @@ describe('configuration', () => {
     const c = loadConfig({ KAAM_INSECURE_NO_AUTH: '1', KAAM_ALLOWED_HOSTS: 'a.lan' });
     expect(c.warnings.join()).toMatch(/KAAM_INSECURE_NO_AUTH is no longer used/);
     expect(c.warnings.join()).toMatch(/KAAM_ALLOWED_HOSTS is no longer used/);
-    expect(() => makeServer({ adminUsername: 'x' })).toThrow(/both/);
-    expect(configError(testConfig())).toBeNull();
+    expect(adminConfigProblem(testConfig())).toBeNull();
   });
 });
 
@@ -122,7 +140,7 @@ describe('cross-site requests', () => {
   });
 
   it('lets a cross-origin client use a bearer token, and sign in, with no cookie', async () => {
-    const s = makeServer();
+    const s = makeServer({ corsOrigins: ['https://app.example'] });
     const headers = { 'sec-fetch-site': 'cross-site', origin: 'https://app.example' };
     const ok = await s.raw.request(
       'http://localhost/api/sync',
@@ -181,5 +199,96 @@ describe('cross-site requests', () => {
       headers: { 'sec-fetch-site': 'cross-site' },
     });
     expect(feed.status).not.toBe(403);
+  });
+
+  describe('login and sign-up CSRF', () => {
+    // What <form method=post enctype=text/plain> sends: field name + "=" + value, no JSON type.
+    const formBody = (name: string, value: string) => `${name}=${value}`;
+    const smuggled = formBody(
+      '{"username":"atk","password":"a long attacker password","remember":true,"label":"',
+      '"}',
+    );
+    const form = (extra: Record<string, string> = {}): RequestInit => ({
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', ...extra },
+      body: smuggled,
+    });
+    const crossSite = { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' };
+
+    it('refuses the text/plain form on login, sign-up, sync and a CRUD route (415)', async () => {
+      const s = makeServer({ signups: 'open' });
+      s.addUser('atk', { password: 'a long attacker password' });
+      for (const path of ['/api/auth/login', '/api/auth/signup', '/api/sync', '/api/tasks']) {
+        // With no browser metadata the content type alone stops it...
+        const plain = await s.raw.request(path, form({ authorization: `Bearer ${s.token}` }));
+        expect(plain.status, path).toBe(415);
+        expect(plain.headers.get('set-cookie')).toBeNull();
+      }
+      for (const path of ['/api/auth/login', '/api/auth/signup']) {
+        const bare = await s.raw.request(path, form());
+        expect(bare.status, path).toBe(415);
+        // ...and so does the origin check, even if the type were JSON.
+        const sneaky = await s.raw.request(path, {
+          ...form({ ...crossSite }),
+          headers: { 'content-type': 'application/json', ...crossSite },
+        });
+        expect(sneaky.status, path).toBe(403);
+        expect(sneaky.headers.get('set-cookie')).toBeNull();
+      }
+      expect(s.accounts.userCount()).toBe(2);
+    });
+
+    it('accepts application/json with a charset, and urlencoded or multipart bodies are 415', async () => {
+      const s = makeServer();
+      const ok = await s.raw.request('/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'Application/JSON; charset=utf-8' },
+        body: JSON.stringify({ username: 'tester', password: TEST_PASSWORD }),
+      });
+      expect(ok.status).toBe(200);
+      for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
+        const res = await s.raw.request('/api/auth/login', {
+          method: 'POST',
+          headers: { 'content-type': type },
+          body: 'username=tester',
+        });
+        expect(res.status, type).toBe(415);
+      }
+      // Bodiless POSTs (logout, rotate) need no content type.
+      expect((await s.raw.request('/api/auth/logout', { method: 'POST' })).status).toBe(200);
+    });
+
+    it('refuses cross-site login and sign-up unless the Origin is allowed by CORS', async () => {
+      const s = makeServer({ signups: 'open', corsOrigins: ['https://app.example'] });
+      const attempt = (path: string, headers: Record<string, string>, username = 'tester') =>
+        s.raw.request(
+          path,
+          json(
+            path.endsWith('login')
+              ? { username, password: TEST_PASSWORD }
+              : { username, password: 'a long enough password' },
+            { headers },
+          ),
+        );
+      for (const site of ['cross-site', 'same-site']) {
+        const evil = { 'sec-fetch-site': site, origin: 'https://evil.example' };
+        expect((await attempt('/api/auth/login', evil)).status, site).toBe(403);
+        expect((await attempt('/api/auth/signup', evil, 'victim')).status, site).toBe(403);
+      }
+      // Mismatched Origin without Sec-Fetch-Site, and a null origin.
+      expect((await attempt('/api/auth/login', { origin: 'https://evil.example' })).status).toBe(
+        403,
+      );
+      expect((await attempt('/api/auth/login', { origin: 'null' })).status).toBe(403);
+      // The allowed origin works, with JSON.
+      const good = { 'sec-fetch-site': 'cross-site', origin: 'https://app.example' };
+      expect((await attempt('/api/auth/login', good)).status).toBe(200);
+      expect((await attempt('/api/auth/signup', good, 'newcomer')).status).toBe(201);
+      // Same-origin and header-less clients are untouched.
+      expect((await attempt('/api/auth/login', { 'sec-fetch-site': 'same-origin' })).status).toBe(
+        200,
+      );
+      expect((await attempt('/api/auth/login', {})).status).toBe(200);
+    });
   });
 });

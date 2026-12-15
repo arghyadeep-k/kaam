@@ -108,7 +108,7 @@ describe('command line', () => {
 
   it('disable refuses logins and kills sessions; enable brings the account back', async () => {
     expect(cli(['user', 'disable', 'alice']).code).toBe(0);
-    expect((await login('alice', PW2)).status).toBe(403);
+    expect((await login('alice', PW2)).status).toBe(401);
     expect((await server.app.request('/api/tasks', as(token))).status).toBe(401);
     expect(cli(['user', 'list']).out).toMatch(/alice\s+admin\s+disabled/);
     expect(cli(['user', 'enable', 'alice']).code).toBe(0);

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { ulid } from '@kaam/shared';
 import Database from 'better-sqlite3';
 import type { Db } from './db';
@@ -36,8 +36,9 @@ export const AUTH_MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX sessions_exp ON sessions(expires_at);
       CREATE TABLE feed_tokens (
         token_sha256 TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL UNIQUE
+        user_id TEXT NOT NULL
       );
+      CREATE INDEX feed_tokens_user ON feed_tokens(user_id);
       CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `,
   },
@@ -177,6 +178,8 @@ export async function migrateLegacyDb(
   admin: BootstrapAdmin | null,
   hasher: Hasher,
   now: () => number = Date.now,
+  /** Why `admin` is null although settings were given (shown to the operator). */
+  whyNoAdmin?: string | null,
 ): Promise<MigrationResult> {
   const none: MigrationResult = { migrated: false, userId: null, backupPath: null };
   if (!isLegacyDb(path)) return none;
@@ -189,7 +192,8 @@ export async function migrateLegacyDb(
       throw new Error(
         `${path} holds tasks from the single-user version of Kaam. Set KAAM_ADMIN_USERNAME and ` +
           'KAAM_ADMIN_PASSWORD (12 or more characters); on this start your tasks move into that ' +
-          'account. A backup is written first, next to the database, as kaam.db.pre-accounts.bak.',
+          `account. A backup is written first, next to the database, as ${basename(path)}.pre-accounts.bak.` +
+          (whyNoAdmin ? ` Problem with the current settings: ${whyNoAdmin}` : ''),
       );
     }
 
@@ -209,7 +213,7 @@ export async function migrateLegacyDb(
     }
 
     // 1. Backup (online backup API, consistent while the file is in use).
-    const backupPath = join(dirname(path), 'kaam.db.pre-accounts.bak');
+    const backupPath = join(dirname(path), `${basename(path)}.pre-accounts.bak`);
     removeDbFiles(`${backupPath}.tmp`); // debris of an interrupted run
     await legacy.backup(`${backupPath}.tmp`);
     renameSync(`${backupPath}.tmp`, backupPath);

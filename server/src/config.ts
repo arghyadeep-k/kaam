@@ -17,6 +17,9 @@ export interface Config {
   /** Bootstrap admin, used only when the server has no accounts at all. */
   adminUsername: string | null;
   adminPassword: string | null;
+  /** Which environment variables the admin values came from, for error messages. */
+  adminUsernameVar: string;
+  adminPasswordVar: string;
   signups: 'open' | 'closed';
   /** Web origins other than this server's own that may call /api (KAAM_CORS_ORIGINS). */
   corsOrigins: string[] | '*';
@@ -48,6 +51,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   let adminUsername = env.KAAM_ADMIN_USERNAME?.trim() || null;
   let adminPassword = env.KAAM_ADMIN_PASSWORD || null;
+  let adminUsernameVar = 'KAAM_ADMIN_USERNAME';
+  let adminPasswordVar = 'KAAM_ADMIN_PASSWORD';
   if (env.KAAM_PASSWORD) {
     warnings.push(
       'KAAM_PASSWORD is deprecated: use KAAM_ADMIN_USERNAME and KAAM_ADMIN_PASSWORD. ' +
@@ -56,7 +61,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     );
     if (!adminPassword) {
       adminPassword = env.KAAM_PASSWORD;
-      adminUsername ??= 'admin';
+      adminPasswordVar = 'KAAM_PASSWORD';
+      if (adminUsername === null) {
+        adminUsername = 'admin';
+        adminUsernameVar = 'the default admin username "admin"';
+      }
     }
   }
   for (const gone of ['KAAM_INSECURE_NO_AUTH', 'KAAM_ALLOWED_HOSTS']) {
@@ -70,6 +79,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     usersDir: join(dirname(resolve(dbPath)), 'users'),
     adminUsername: adminUsername === null ? null : normalizeUsername(adminUsername),
     adminPassword,
+    adminUsernameVar,
+    adminPasswordVar,
     signups: env.KAAM_SIGNUPS === 'open' ? 'open' : 'closed',
     corsOrigins: parseCors(env.KAAM_CORS_ORIGINS),
     serverName: env.KAAM_SERVER_NAME || hostname(),
@@ -83,16 +94,25 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   };
 }
 
-/** Why this config must not start, or null. */
-export function configError(config: Config): string | null {
+/**
+ * What is wrong with the bootstrap admin settings, or null when they are unset or fine. The caller
+ * checks this only when the settings will actually be used (the server has no accounts, or an old
+ * single-user database is waiting to be migrated); with accounts in place they are ignored.
+ */
+export function adminConfigProblem(config: Config): string | null {
   const { adminUsername: u, adminPassword: p } = config;
-  if ((u === null) !== (p === null)) {
+  if (u === null && p === null) return null;
+  if (u === null || p === null) {
     return 'Set both KAAM_ADMIN_USERNAME and KAAM_ADMIN_PASSWORD, or neither.';
   }
-  if (u !== null && p !== null) {
-    const bad = usernameProblem(u) ?? passwordProblem(p, u);
-    if (bad)
-      return `The admin account in KAAM_ADMIN_USERNAME / KAAM_ADMIN_PASSWORD is not valid: ${bad}`;
+  const badUser = usernameProblem(u);
+  if (badUser) return `${config.adminUsernameVar} is not a valid username: ${badUser}`;
+  const badPass = passwordProblem(p, u);
+  if (badPass) {
+    return (
+      `${config.adminPasswordVar} is not a valid admin password: ${badPass} ` +
+      'Set KAAM_ADMIN_USERNAME and KAAM_ADMIN_PASSWORD (12 or more characters) to a password you choose.'
+    );
   }
   return null;
 }

@@ -11,6 +11,12 @@ const METHODS = 'GET, POST, PATCH, PUT, DELETE, OPTIONS';
 const HEADERS = 'Authorization, Content-Type';
 const MAX_AGE = '86400';
 
+/** True when KAAM_CORS_ORIGINS lets this web origin call the API. */
+export function originAllowed(allowed: string[] | '*', origin: string | undefined): boolean {
+  if (origin === undefined || origin === 'null') return false;
+  return allowed === '*' || allowed.includes(origin.toLowerCase().replace(/\/+$/, ''));
+}
+
 export function corsMiddleware(allowed: string[] | '*'): MiddlewareHandler {
   return async (c, next) => {
     if (!c.req.path.startsWith('/api/')) return next();
@@ -18,14 +24,13 @@ export function corsMiddleware(allowed: string[] | '*'): MiddlewareHandler {
     const preflight = c.req.method === 'OPTIONS';
     const open = OPEN_PATHS.has(c.req.path);
     const permitted =
-      origin !== undefined &&
-      origin !== 'null' &&
-      (open || allowed === '*' || allowed.includes(origin.toLowerCase().replace(/\/+$/, '')));
+      origin !== undefined && origin !== 'null' && (open || originAllowed(allowed, origin));
 
     const apply = (h: (k: string, v: string) => void): void => {
-      if (!origin) return;
-      h('Vary', 'Origin');
-      if (!permitted) return;
+      // Responses that depend on the Origin header must say so to caches, even when no Origin
+      // was sent or it is not allowed; the CORS-open endpoints answer everyone the same way.
+      if (!open) h('Vary', 'Origin');
+      if (!origin || !permitted) return;
       h('Access-Control-Allow-Origin', open ? '*' : origin);
       h('Access-Control-Expose-Headers', 'Retry-After');
     };

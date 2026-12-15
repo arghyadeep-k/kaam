@@ -1,4 +1,5 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { HttpError } from './http';
 
 /**
  * Password hashing with node:crypto scrypt. A hash is a PHC-style string that carries its own
@@ -82,4 +83,46 @@ export function createHasher(params: ScryptParams = PROD_PARAMS): Hasher {
     );
   };
   return { hash, verify, dummy, needsRehash };
+}
+
+export interface HashLimits {
+  /** Hashes running at once. */
+  concurrency: number;
+  /** Hashes allowed to wait; beyond this callers get a 503. */
+  queue: number;
+}
+export const DEFAULT_HASH_LIMITS: HashLimits = { concurrency: 4, queue: 64 };
+
+/**
+ * Caps how many scrypt hashes run at once (each costs about 32 MiB and 100 ms of a thread) and how
+ * many may queue, so a flood of logins cannot exhaust memory or starve the server: the rest are
+ * told to retry shortly.
+ */
+export function limitHasher(inner: Hasher, limits: HashLimits = DEFAULT_HASH_LIMITS): Hasher {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  const run = async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (running >= limits.concurrency) {
+      if (waiting.length >= limits.queue) {
+        throw new HttpError(503, 'the server is busy; try again shortly', { 'Retry-After': '2' });
+      }
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    } else {
+      running++;
+    }
+    try {
+      return await fn();
+    } finally {
+      const next = waiting.shift();
+      if (next)
+        next(); // hand the slot straight to the next waiter
+      else running--;
+    }
+  };
+  return {
+    hash: (pw) => run(() => inner.hash(pw)),
+    verify: (pw, stored) => run(() => inner.verify(pw, stored)),
+    dummy: inner.dummy,
+    needsRehash: (h) => inner.needsRehash(h),
+  };
 }

@@ -31,14 +31,29 @@ export function isHttps(c: Context, trustProxy = false): boolean {
   return forwarded(c, 'x-forwarded-proto') === 'https';
 }
 
-/** In-memory sliding-window limiter. */
+/** At most this many keys are remembered; the least recently touched are forgotten first. */
+export const LIMITER_MAX_KEYS = 10_000;
+
+/**
+ * In-memory sliding-window limiter.
+ *
+ * Callers RESERVE an attempt (recordFailure) before the slow work and give it back (undo) or clear
+ * the key (reset) when the attempt succeeds, so parallel requests cannot all slip through the
+ * check before the first one is counted.
+ *
+ * Trade-off for the README: the per-username key means anyone can lock a known username out of
+ * logging in for 15 minutes by failing 10 times. That is accepted: the alternative is unlimited
+ * password guessing against one account from many addresses.
+ */
 export class RateLimiter {
+  /** Insertion order is least-recently-touched first, so eviction is O(1). */
   private readonly hits = new Map<string, number[]>();
 
   constructor(
     private readonly max: number,
     private readonly windowMs: number,
     private readonly now: () => number,
+    private readonly maxKeys = LIMITER_MAX_KEYS,
   ) {}
 
   private recent(key: string): number[] {
@@ -46,20 +61,32 @@ export class RateLimiter {
     return (this.hits.get(key) ?? []).filter((x) => t - x < this.windowMs);
   }
 
+  get size(): number {
+    return this.hits.size;
+  }
+
   /** True when the key has used up its attempts. */
   blocked(key: string): boolean {
     return this.recent(key).length >= this.max;
   }
 
+  /** Count an attempt now. */
   recordFailure(key: string): void {
-    const t = this.now();
     const r = this.recent(key);
-    r.push(t);
+    r.push(this.now());
+    this.hits.delete(key);
     this.hits.set(key, r);
-    if (this.hits.size > 10_000) {
-      for (const [k, v] of this.hits)
-        if (v.every((x) => t - x >= this.windowMs)) this.hits.delete(k);
+    while (this.hits.size > this.maxKeys) {
+      this.hits.delete(this.hits.keys().next().value as string);
     }
+  }
+
+  /** Give back the latest counted attempt (it turned out fine). */
+  undo(key: string): void {
+    const r = this.hits.get(key);
+    if (!r) return;
+    r.pop();
+    if (r.length === 0) this.hits.delete(key);
   }
 
   /** A success clears the key's counter. */
@@ -231,7 +258,7 @@ export class Accounts {
 
   // ---------- feed tokens ----------
 
-  /** Register the hash of the user's feed token (replacing the previous one). */
+  /** Register the hash of the user's feed token, replacing any earlier ones. */
   setFeedToken(userId: string, token: string): void {
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM feed_tokens WHERE user_id = ?').run(userId);
@@ -239,6 +266,24 @@ export class Accounts {
         .prepare('INSERT INTO feed_tokens (token_sha256, user_id) VALUES (?, ?)')
         .run(sha256hex(token), userId);
     })();
+  }
+
+  /**
+   * Rotate the feed token so that a crash at any point leaves a working state. Order: add the new
+   * hash beside the old one (auth DB), then store the new token in the user's database (what
+   * Settings shows), then drop the old hash. In between, both old and new links work, and the
+   * token Settings shows is always one of them.
+   */
+  rotateFeedToken(userId: string, store: Store): string {
+    const token = randomBytes(24).toString('base64url');
+    this.db
+      .prepare('INSERT INTO feed_tokens (token_sha256, user_id) VALUES (?, ?)')
+      .run(sha256hex(token), userId);
+    store.setMeta('feed_token', token);
+    this.db
+      .prepare('DELETE FROM feed_tokens WHERE user_id = ? AND token_sha256 != ?')
+      .run(userId, sha256hex(token));
+    return token;
   }
 
   /** The (enabled) user a feed token belongs to. */
@@ -251,8 +296,15 @@ export class Accounts {
       .get(sha256hex(token)) as UserRow | undefined;
   }
 
-  storeFor(userId: string): Store {
-    return this.stores.get(userId);
+  /**
+   * Run `fn` with the user's database, which stays open until it returns. Refuses (401) when the
+   * account no longer exists or is disabled, so a request that was in flight while the account was
+   * deleted cannot recreate its files.
+   */
+  withStore<T>(userId: string, fn: (store: Store) => T): T {
+    const u = this.byId(userId);
+    if (!u || u.disabled) throw new HttpError(401, 'unauthorized');
+    return this.stores.use(userId, fn);
   }
 
   // ---------- login and sessions ----------
@@ -269,8 +321,9 @@ export class Accounts {
   ): Promise<{ token: string; user: UserRow; expiresAt: number } | null> {
     const user = username === null ? this.bootstrapAdmin() : this.byUsername(username);
     const ok = await this.hasher.verify(password, user?.pw_hash ?? this.hasher.dummy);
-    if (!user || !ok) return null;
-    if (user.disabled) throw new HttpError(403, 'this account is disabled');
+    // A disabled account answers exactly like a wrong password, so a correct password is not
+    // confirmed to anyone who cannot see the account list (the CLI shows disabled state).
+    if (!user || !ok || user.disabled) return null;
     if (this.hasher.needsRehash(user.pw_hash)) await this.setPassword(user.id, password);
     return { ...this.startSession(user.id, opts.remember, opts.label), user };
   }

@@ -1,17 +1,21 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { COOKIE } from './auth';
+import { originAllowed } from './cors';
 import { forwarded } from './proxy';
 
 /**
- * Cross-site protection for the compatibility session cookie (Phase 2 removes the cookie and this
- * file with it).
+ * Cross-site protection (Phase 2 removes the compatibility cookie, and with it the cookie rule).
  *
- * A page on another site must not be able to change data through the visitor's browser by riding
- * the cookie. Browsers send Sec-Fetch-Site (and Origin) with fetches, so an /api request that a
- * browser marks as coming from elsewhere AND that carries the session cookie is refused. Requests
- * that authenticate with an Authorization header are not affected: browsers never attach that
- * header on their own, and CORS decides which other web origins may send it. Clients that send
- * neither header (curl, scripts) are not browsers and pass.
+ * 1. A page on another site must not be able to change data through the visitor's browser by
+ *    riding the session cookie: a cross-site /api request that carries the cookie and no
+ *    Authorization header is refused.
+ * 2. Login and sign-up must not be CSRF-able either (the victim's browser would adopt the
+ *    attacker's session): a cross-site POST to them is refused unless its Origin is allowed by
+ *    KAAM_CORS_ORIGINS.
+ *
+ * Browsers send Sec-Fetch-Site (and Origin) with fetches. Clients that send neither (curl,
+ * scripts) are not browsers and pass. Requests that authenticate with an Authorization header are
+ * not affected: browsers never attach that header on their own, and CORS decides who may send it.
  */
 
 /** The host the browser addressed: X-Forwarded-Host behind a trusted proxy, else the request URL. */
@@ -41,16 +45,47 @@ function carriesSessionCookie(c: Context): boolean {
   return header !== undefined && header.split(';').some((p) => p.trim().startsWith(`${COOKIE}=`));
 }
 
-export function originGuard(opts: { trustProxy: boolean }): MiddlewareHandler {
+const SESSION_STARTERS = new Set(['/api/auth/login', '/api/auth/signup']);
+
+export function originGuard(opts: {
+  trustProxy: boolean;
+  corsOrigins: string[] | '*';
+}): MiddlewareHandler {
   return async (c, next) => {
-    if (
-      c.req.path.startsWith('/api/') &&
-      !c.req.header('authorization') &&
-      carriesSessionCookie(c) &&
-      isCrossSite(c, opts.trustProxy)
-    ) {
-      return c.json({ error: 'cross-site request refused' }, 403);
+    if (c.req.path.startsWith('/api/')) {
+      const crossSite = isCrossSite(c, opts.trustProxy);
+      if (
+        crossSite &&
+        c.req.method === 'POST' &&
+        SESSION_STARTERS.has(c.req.path) &&
+        !originAllowed(opts.corsOrigins, c.req.header('origin'))
+      ) {
+        return c.json({ error: 'cross-site request refused' }, 403);
+      }
+      if (crossSite && !c.req.header('authorization') && carriesSessionCookie(c)) {
+        return c.json({ error: 'cross-site request refused' }, 403);
+      }
     }
     await next();
   };
 }
+
+/**
+ * Every /api request that has a body must say it is JSON. A cross-site HTML form can only send
+ * text/plain, multipart or urlencoded bodies without a CORS preflight, so this closes the
+ * "form that smuggles JSON" trick.
+ */
+export const requireJson: MiddlewareHandler = async (c, next) => {
+  const m = c.req.method;
+  if (c.req.path.startsWith('/api/') && m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') {
+    const len = c.req.header('content-length');
+    const hasBody =
+      len !== undefined
+        ? len !== '0'
+        : c.req.header('transfer-encoding') !== undefined || c.req.raw.body !== null;
+    if (hasBody && !/^application\/json\s*(;|$)/i.test(c.req.header('content-type') ?? '')) {
+      return c.json({ error: 'content type must be application/json' }, 415);
+    }
+  }
+  await next();
+};
