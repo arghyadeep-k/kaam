@@ -97,3 +97,12 @@
     gap: 2px;
   }
 }
+
+.accountLine {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}

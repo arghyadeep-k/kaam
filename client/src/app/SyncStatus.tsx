@@ -1,13 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router';
 import { SyncDot } from '../components';
 import { describeStatus, useSettings, useSyncActions, useSyncStatus } from '../data';
-import { useSignInControl } from './SignIn';
+import { useAccount } from '../data/account';
 import styles from './SyncStatus.module.css';
 
-/** Server name from settings, falling back to the address the app was loaded from. */
-export function useServerName(): string {
+/** The server's name and the signed-in username, for the status lines. */
+export function useAccountLine(): { serverName: string; username: string | null } {
   const settings = useSettings();
-  return settings?.serverName || (typeof location !== 'undefined' ? location.host : '');
+  const account = useAccount();
+  const fallback = typeof location !== 'undefined' ? location.host : '';
+  if (account.status === 'signed-in') {
+    return {
+      serverName: account.account.serverName || settings?.serverName || fallback,
+      username: account.account.user.username,
+    };
+  }
+  return { serverName: settings?.serverName || fallback, username: null };
+}
+
+/** Server name: the account's server, else the name from settings, else the address the app came from. */
+export function useServerName(): string {
+  return useAccountLine().serverName;
 }
 
 /**
@@ -16,7 +30,7 @@ export function useServerName(): string {
  * state text itself into a button.
  */
 export function SyncStatus() {
-  const { reopen: onSignIn } = useSignInControl();
+  const { pathname, search } = useLocation();
   const status = useSyncStatus();
   const { label, dot, issues } = describeStatus(status);
   const [open, setOpen] = useState(false);
@@ -31,11 +45,11 @@ export function SyncStatus() {
   return (
     <>
       <span className={styles.line}>
-        {failing || signedOut ? (
+        {failing ? (
           <button
             type="button"
             className={`${styles.status} ${styles.button}`}
-            onClick={() => (signedOut ? onSignIn() : setOpen(true))}
+            onClick={() => setOpen(true)}
             aria-haspopup="dialog"
           >
             {inner}
@@ -44,6 +58,14 @@ export function SyncStatus() {
           <span className={styles.status} role="status">
             {inner}
           </span>
+        )}
+        {signedOut && (
+          <Link
+            to={`/login?next=${encodeURIComponent(pathname + search)}`}
+            className={`${styles.status} ${styles.button}`}
+          >
+            · Log in again
+          </Link>
         )}
         {issues > 0 && (
           <button

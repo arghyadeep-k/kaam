@@ -1,9 +1,13 @@
 import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTask, setDone, useLingerIds } from '../../data';
 import { TasksPage } from './TasksPage';
 import { renderDesktop } from './testUtils';
+
+vi.mock('../../data/account', async () =>
+  (await import('../../test-stubs/fakeAccount')).fakeAccountModule(),
+);
 
 // A wide window: the details panel is inline, not a drawer.
 beforeAll(() => {

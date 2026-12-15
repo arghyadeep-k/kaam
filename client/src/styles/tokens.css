@@ -28,6 +28,28 @@
   --on-danger: #ffffff;
   color-scheme: light;
 
+  /* Dark panels that stay dark in both themes: the auth aside, the compose snippet, the call-to-action band. */
+  --aside-bg: #15171c;
+  --aside-ink: #ffffff;
+  --aside-text: #c3c8d1;
+  --aside-muted: #9aa1ae;
+  --aside-border: #2a2e36;
+  --aside-strong: #3a3f4a;
+  --aside-ok: #22c55e;
+  --aside-brand: #3d5ce6;
+  --aside-dot-1: #0f766e;
+  --aside-dot-1-glow: #1e3b3a;
+  --aside-dot-2: #9db0ff;
+  --aside-dot-2-glow: #26305a;
+  --aside-dot-3: #e8833a;
+  --aside-dot-3-glow: #4a2a16;
+  --cta-bg: #2f4fd8;
+  --cta-ink: #ffffff;
+  --cta-sub: #e1e7ff;
+  --cta-border: #a9b8f5;
+  --cta-btn-bg: #ffffff;
+  --cta-btn-ink: #15171c;
+
   --white: #ffffff;
 
   /* Typography */
@@ -78,6 +100,8 @@
     --accent-link: #9db0ff;
     --danger: #f87171;
     --on-danger: #15171c;
+    --aside-bg: #181b21;
+    --aside-ink: #f4f5f7;
     color-scheme: dark;
   }
 }
@@ -109,5 +133,7 @@
   --accent-link: #9db0ff;
   --danger: #f87171;
   --on-danger: #15171c;
+  --aside-bg: #181b21;
+  --aside-ink: #f4f5f7;
   color-scheme: dark;
 }

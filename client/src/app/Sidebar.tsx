@@ -29,7 +29,7 @@ import { showToast } from '../components/Toast';
 import { SEARCH_FOCUS_ID } from './ids';
 import { useDraft } from './useDraft';
 import { useUrlFilter } from './useUrlFilter';
-import { SyncStatus, useServerName } from './SyncStatus';
+import { SyncStatus, useAccountLine } from './SyncStatus';
 import styles from './Sidebar.module.css';
 
 const VIEWS = [
@@ -46,7 +46,7 @@ function sameView(a: ViewKey, b: ViewKey): boolean {
 }
 
 export function Sidebar() {
-  const serverName = useServerName();
+  const { serverName, username } = useAccountLine();
   const { pathname } = useLocation();
   const url = useUrlFilter();
   const { filter } = url;
@@ -177,7 +177,14 @@ export function Sidebar() {
       <div className={styles.footer}>
         <Icon name="server" size={18} className={styles.serverIcon} />
         <div className={styles.server}>
-          <span className={styles.host}>{serverName}</span>
+          <Link
+            to="/settings#account"
+            className={styles.host}
+            data-testid="account-line"
+            title="Account settings"
+          >
+            {username ? `${serverName} · ${username}` : serverName}
+          </Link>
           <SyncStatus />
         </div>
         <Link to="/settings" aria-label="Settings" className={styles.gear}>

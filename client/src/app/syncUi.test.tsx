@@ -1,15 +1,18 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
+import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataProvider } from '../data/DataProvider';
 import { createTask } from '../data/actions';
-import { SyncEngine } from '../data/sync';
-import { FakeServer, fakeEnv, testStore } from '../data/testkit';
-import { SignInProvider } from './SignIn';
+import { testStore } from '../data/testkit';
 import { SyncStatus } from './SyncStatus';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 import { UpdateToast } from './UpdateToast';
+
+vi.mock('../data/account', async () =>
+  (await import('../test-stubs/fakeAccount')).fakeAccountModule(),
+);
 
 afterEach(() => {
   localStorage.clear();
@@ -21,9 +24,9 @@ describe('SyncStatus', () => {
     const store = await testStore();
     render(
       <DataProvider store={store}>
-        <SignInProvider>
+        <MemoryRouter>
           <SyncStatus />
-        </SignInProvider>
+        </MemoryRouter>
       </DataProvider>,
     );
     expect(screen.getByText('Synced · offline ready')).toBeInTheDocument();
@@ -48,9 +51,9 @@ describe('SyncStatus', () => {
     });
     render(
       <DataProvider store={store}>
-        <SignInProvider>
+        <MemoryRouter>
           <SyncStatus />
-        </SignInProvider>
+        </MemoryRouter>
       </DataProvider>,
     );
     // the state text stays truthful; issues are their own button
@@ -70,9 +73,9 @@ describe('SyncStatus error dialog', () => {
     const store = await testStore();
     render(
       <DataProvider store={store}>
-        <SignInProvider>
+        <MemoryRouter>
           <SyncStatus />
-        </SignInProvider>
+        </MemoryRouter>
       </DataProvider>,
     );
     act(() =>
@@ -89,68 +92,24 @@ describe('SyncStatus error dialog', () => {
   });
 });
 
-describe('sign-in', () => {
-  it('appears when signed out, is labelled, and signs in then resumes sync', async () => {
+describe('signed-out status', () => {
+  it('offers "Log in again", which opens Log in and returns to where the user was', async () => {
     const store = await testStore();
-    const server = new FakeServer();
-    server.authed = false;
-    server.authRequired = true;
-    const engine = new SyncEngine(store, server.api(), fakeEnv());
-    const user = userEvent.setup();
-    await createTask({ title: 'queued' });
+    const router = createMemoryRouter([{ path: '*', element: <SyncStatus /> }], {
+      initialEntries: ['/tasks?view=today'],
+    });
     render(
-      <DataProvider store={store} engine={engine}>
-        <SignInProvider>
-          <SyncStatus />
-        </SignInProvider>
+      <DataProvider store={store}>
+        <RouterProvider router={router} />
       </DataProvider>,
     );
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await act(async () => engine.syncNow());
+    expect(screen.queryByRole('link', { name: /Log in again/ })).toBeNull();
+    act(() => store.setSyncState('signedOut'));
     expect(screen.getByText('Signed out · changes kept locally')).toBeInTheDocument();
-    const field = screen.getByLabelText('Password');
-    expect(field).toHaveFocus();
-    await user.type(field, 'nope{Enter}');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong password');
-    await user.clear(field);
-    await user.type(field, 'pw{Enter}');
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await vi.waitFor(() => expect(server.rows.size).toBe(1));
-    await vi.waitFor(() => expect(screen.getByText('Synced · offline ready')).toBeInTheDocument());
-  });
-});
-
-describe('sign-in focus', () => {
-  it('does not steal focus from an input the user is typing in, and focuses nothing on re-render', async () => {
-    const store = await testStore();
-    render(
-      <DataProvider store={store}>
-        <SignInProvider>
-          <input aria-label="Quick add" />
-          <SyncStatus />
-        </SignInProvider>
-      </DataProvider>,
+    expect(screen.getByRole('link', { name: /Log in again/ })).toHaveAttribute(
+      'href',
+      '/login?next=%2Ftasks%3Fview%3Dtoday',
     );
-    const box = screen.getByLabelText('Quick add');
-    box.focus();
-    act(() => store.setSyncState('signedOut'));
-    expect(screen.getByRole('dialog', { name: 'Sign in to sync' })).toBeInTheDocument();
-    expect(box).toHaveFocus();
-    // a background re-render (e.g. another status broadcast) must not move focus either
-    act(() => store.setSyncState('signedOut'));
-    expect(box).toHaveFocus();
-  });
-  it('focuses the password field when the card opens with nothing being edited', async () => {
-    const store = await testStore();
-    render(
-      <DataProvider store={store}>
-        <SignInProvider>
-          <SyncStatus />
-        </SignInProvider>
-      </DataProvider>,
-    );
-    act(() => store.setSyncState('signedOut'));
-    expect(screen.getByLabelText('Password')).toHaveFocus();
   });
 });
 

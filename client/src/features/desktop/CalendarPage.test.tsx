@@ -1,9 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createTag, createTask, setDone, updateTask } from '../../data';
 import { CalendarPage } from './CalendarPage';
 import { renderDesktop } from './testUtils';
+
+vi.mock('../../data/account', async () =>
+  (await import('../../test-stubs/fakeAccount')).fakeAccountModule(),
+);
 
 // CalendarPage brings its own providers.
 async function setup(url: string) {
