@@ -40,6 +40,8 @@ interface Props {
 
 export function ServerRow({ server, caption, locked }: Props) {
   const [open, setOpen] = useState(false);
+  // The link prompt unmounts once answered; keep focus in the row instead of dropping to <body>.
+  const refocusChange = () => requestAnimationFrame(() => changeRef.current?.focus());
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,14 +141,18 @@ export function ServerRow({ server, caption, locked }: Props) {
         <div className={styles.confirm} role="alert">
           <p className={styles.confirmText}>
             This link wants you to sign in on <strong>{server.pending.host}</strong>
-            {server.pending.name ? ` (${server.pending.name})` : ''}, not {server.defaultName}.
+            {server.pending.name ? ` (${server.pending.name})` : ''}, not {server.defaultName}
+            {server.pending.name === server.defaultName ? ` (${hostOf(server.defaultUrl)})` : ''}.
           </p>
           <div className={styles.actions}>
             <Button
               variant="primary"
               size="md"
               className={styles.go}
-              onClick={server.confirmPending}
+              onClick={() => {
+                server.confirmPending();
+                refocusChange();
+              }}
             >
               Use {server.pending.host}
             </Button>
@@ -154,7 +160,10 @@ export function ServerRow({ server, caption, locked }: Props) {
               variant="outline"
               size="md"
               className={styles.go}
-              onClick={server.declinePending}
+              onClick={() => {
+                server.declinePending();
+                refocusChange();
+              }}
             >
               Stay on {server.defaultName}
             </Button>

@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fake } from '../test-stubs/fakeAccount';
+import { dismissToast, showToast } from '../components/Toast';
 import { AccountGate, SignedInAuthRoute } from './AccountGate';
 
 vi.mock('../data/account', async () =>
@@ -64,6 +65,14 @@ describe('AccountGate', () => {
       screen.getByRole('heading', { level: 1, name: 'Your to-dos, on hardware you own.' }),
     ).toBeInTheDocument();
     await screen.findByText('Kaam on Home server');
+  });
+
+  it('signed out: a notice raised while signing out is shown (e.g. the server could not be told)', async () => {
+    fake.signedOut();
+    mount('/');
+    act(() => showToast({ message: 'Signed out on this device.' }));
+    expect(await screen.findByText('Signed out on this device.')).toBeInTheDocument();
+    act(() => dismissToast());
   });
 
   it('signed out: /login shows Log in', () => {

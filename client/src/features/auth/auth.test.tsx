@@ -602,7 +602,8 @@ describe('a server named by the link', () => {
     const prompt = await screen.findByRole('alert');
     await waitFor(() => expect(prompt).toHaveTextContent('127.0.0.1:8889 (Home server)'));
     expect(prompt).toHaveTextContent(
-      'This link wants you to sign in on 127.0.0.1:8889 (Home server), not Home server.',
+      // Same self-reported name as the default, so the default's host is named too.
+      'This link wants you to sign in on 127.0.0.1:8889 (Home server), not Home server (localhost:8787).',
     );
     // the form stays on the default server and cannot be submitted
     expect(screen.getByTestId('server-name')).toHaveTextContent('Home server');
@@ -619,6 +620,8 @@ describe('a server named by the link', () => {
     renderAt(<LoginPage />, evilHref);
     await user.click(await screen.findByRole('button', { name: 'Use 127.0.0.1:8889' }));
     expect(screen.queryByRole('alert')).toBeNull();
+    // the prompt is gone; focus stays in the server row rather than dropping to <body>
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus());
     expect(screen.getByTestId('server-host')).toHaveTextContent('127.0.0.1:8889');
     expect(screen.getAllByText("Not this site's server").length).toBeGreaterThanOrEqual(2); // row and aside
     expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
@@ -634,6 +637,7 @@ describe('a server named by the link', () => {
     const { router } = renderAt(<LoginPage />, evilHref);
     await user.click(await screen.findByRole('button', { name: 'Stay on Home server' }));
     expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus());
     expect(router.state.location.search).toBe('');
     expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
   });

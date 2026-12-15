@@ -1,9 +1,11 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
+import { ToastRegion } from '../components/Toast';
 import { useAccount } from '../data/account';
 import { DataProvider } from '../data/DataProvider';
 import { LandingPage, LoginPage, SignupPage, safeNext } from '../features/auth';
 import { StoreNotices } from './StoreNotices';
 import { ThemeProvider } from './ThemeProvider';
+import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 
 /** The app-shell placeholder shown while the account state is being read (no flash of the landing page). */
 export function AppSkeleton() {
@@ -27,11 +29,14 @@ function SignedOut() {
  */
 export function AccountGate() {
   const account = useAccount();
+  const phone = useMediaQuery(PHONE_QUERY);
   if (account.status === 'loading') return <AppSkeleton />;
   if (account.status === 'signed-out') {
     return (
       <ThemeProvider>
         <SignedOut />
+        {/* Notices raised while signing out (e.g. "the server couldn't be told") land here. */}
+        <ToastRegion placement={phone ? 'phone' : 'desktop'} lift={false} />
       </ThemeProvider>
     );
   }
