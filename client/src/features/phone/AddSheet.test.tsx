@@ -42,8 +42,9 @@ describe('AddSheet', () => {
     const t = store.getDataset().tasks[0];
     expect(t).toMatchObject({ title: 'Buy stamps', dueDate: day });
     expect(store.getDataset().tags.map((x) => x.name)).toEqual(['errands']);
-    expect(screen.getByLabelText('New task')).toHaveValue('');
-    expect(screen.getByText('Added “Buy stamps”')).toBeInTheDocument();
+    // The input clear and the toast render after the store write resolves.
+    await waitFor(() => expect(screen.getByLabelText('New task')).toHaveValue(''));
+    expect(await screen.findByText('Added “Buy stamps”')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     // The preset date sticks for rapid entry.
     await user.type(screen.getByLabelText('New task'), 'Second');
