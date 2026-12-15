@@ -56,7 +56,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (env.KAAM_PASSWORD) {
     warnings.push(
       'KAAM_PASSWORD is deprecated: use KAAM_ADMIN_USERNAME and KAAM_ADMIN_PASSWORD. ' +
-        'It is treated as the admin password' +
+        'When the admin settings are needed (no accounts yet, or a migration), it is used as the admin password' +
         (adminUsername ? '.' : ' of an account named "admin".'),
     );
     if (!adminPassword) {

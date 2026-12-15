@@ -34,7 +34,7 @@ services:
       # Name shown in the app and by /api/health. Defaults to the container's hostname.
       KAAM_SERVER_NAME: ${KAAM_SERVER_NAME:-}
       # Set to 1 ONLY when a reverse proxy (Caddy, nginx, Traefik) sits in front. It makes the
-      # server believe X-Forwarded-For / -Proto / -Host, which gives the login and sign-up rate
+      # server believe X-Forwarded-For / -Host, which gives the login and sign-up rate
       # limits the real client address. Never set it when port 8787 is reachable directly.
       KAAM_TRUST_PROXY: ${KAAM_TRUST_PROXY:-}
       # Set to 1 to give every NEW account the sample tasks, lists and tags. Default: off.

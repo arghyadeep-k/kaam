@@ -23,7 +23,7 @@ docker compose up -d --build
 
 Open http://localhost:8787 and log in with `KAAM_ADMIN_USERNAME` (`admin` in `.env.example`) and the password you set. Data lives in the `kaam-data` Docker volume (`/data` in the container). If you replace the named volume with a bind mount (`./data:/data`), create the directory yourself first with `mkdir data && sudo chown 1000:1000 data`; Docker would create it owned by root and the server, which runs as uid 1000, could not write to it.
 
-`KAAM_ADMIN_USERNAME` and `KAAM_ADMIN_PASSWORD` are optional in `docker-compose.yml` on purpose: the server needs them only on its first start (or when it migrates an old database, see [Upgrading](#upgrading-from-the-single-user-version)). If they are needed and missing or invalid, it refuses to start and says why in `docker compose logs kaam`. Every other setting in the [table below](#configuration) that `docker-compose.yml` lists (`KAAM_SIGNUPS`, `KAAM_CORS_ORIGINS`, `KAAM_SERVER_NAME`, `KAAM_TRUST_PROXY`, `KAAM_SEED`) is read from `.env` the same way; add the line there and run `docker compose up -d` to apply it.
+`KAAM_ADMIN_USERNAME` and `KAAM_ADMIN_PASSWORD` are optional in `docker-compose.yml` on purpose: the server needs them only on its first start (or when it migrates an old database, see [Upgrading](#upgrading-from-the-single-user-version)). If they are set but invalid (or only one of the two is set), or an old single-user database is waiting to be migrated without them, it refuses to start and says why in `docker compose logs kaam`. On a fresh volume without them it starts and logs how to create the admin with the CLI. Every other setting in the [table below](#configuration) that `docker-compose.yml` lists (`KAAM_SIGNUPS`, `KAAM_CORS_ORIGINS`, `KAAM_SERVER_NAME`, `KAAM_TRUST_PROXY`, `KAAM_SEED`) is read from `.env` the same way; add the line there and run `docker compose up -d` to apply it.
 
 ## Run without Docker
 
@@ -42,7 +42,7 @@ The server listens on `0.0.0.0:8787`, keeps its data in the directory of `KAAM_D
 
 - **Usernames** are 3 to 32 characters from `a-z 0-9 . _ -`, starting with a letter or digit. They are case-insensitive (stored in lowercase) and unique. A display name is optional.
 - **Passwords** are 12 to 256 characters and must differ from the username. They are hashed with scrypt (Node's built-in) and never stored in the clear.
-- **Sign-ups** are closed by default: `POST /api/auth/signup` answers `403`, and the sign-up page and the landing page's "Create account" buttons are hidden. Set `KAAM_SIGNUPS=open` to let anyone who can reach the server create an account. Sign-up creates ordinary users; admins are the bootstrap admin and accounts added with `--admin`.
+- **Sign-ups** are closed by default: `POST /api/auth/signup` answers `403`, the sign-up page explains that sign-ups are closed, and the landing page's "Create account" buttons are hidden. Set `KAAM_SIGNUPS=open` to let anyone who can reach the server create an account. Sign-up creates ordinary users; admins are the bootstrap admin and accounts added with `--admin`.
 - **The first admin** comes from the environment: with `KAAM_ADMIN_USERNAME` and `KAAM_ADMIN_PASSWORD` set and no accounts yet, the server creates that admin on startup. They are used only while the server has zero accounts or an old single-user database is waiting to be migrated; with accounts in place they are ignored (the server logs a note). Without them the server still starts and logs how to create an account, and the log-in page tells visitors that setup is required. `KAAM_PASSWORD` is a deprecated alias, see [Upgrading](#upgrading-from-the-single-user-version).
 - **There is no email**, so nobody can reset their own password. "Forgot password?" tells the user to ask the server admin, who resets it with the CLI.
 - **Roles.** The admin flag is stored, but only the CLI cares for now; there is no admin web UI.
@@ -91,7 +91,7 @@ Earlier versions had one shared password (`KAAM_PASSWORD`) and one database. On 
 
 On a browser that used the old version, changes that had not synced yet are kept: the first time the admin signs in on that browser (to the server that served the app) they are uploaded to the admin account, and then the old local copy is removed. Other accounts never see them.
 
-Afterwards the admin settings and `KAAM_PASSWORD` are ignored. Changing `KAAM_PASSWORD` no longer signs anyone out or changes any password; use the CLI. Remove it from your `.env` when convenient. `KAAM_INSECURE_NO_AUTH` and `KAAM_ALLOWED_HOSTS` no longer exist (accounts are always required); setting them only logs a warning. Sample data is now off by default (`KAAM_SEED`). The server cannot undo the migration; to go back to the old version, stop the server, restore the `.pre-accounts.bak` file as `kaam.db` and delete the `users/` directory.
+Afterwards the admin settings and `KAAM_PASSWORD` are ignored. Changing `KAAM_PASSWORD` no longer signs anyone out or changes any password; use the CLI. Remove it from your `.env` when convenient. `KAAM_INSECURE_NO_AUTH` and `KAAM_ALLOWED_HOSTS` no longer exist (accounts are always required); without Docker, setting them only logs a warning, and `docker-compose.yml` no longer passes them to the container at all. Sample data is now off by default (`KAAM_SEED`). The server cannot undo the migration; to go back to the old version, stop the server, delete `kaam.db-wal` and `kaam.db-shm` if present, restore the `.pre-accounts.bak` file as `kaam.db` and delete the `users/` directory.
 
 ## Configuration
 
@@ -110,7 +110,7 @@ All settings are environment variables.
 | `KAAM_SERVER_NAME`    | this machine's hostname                                                   | Name shown in the app, by `/api/health` and in the server picker.                                                                                                                                                                                                                  |
 | `KAAM_SEED`           | off                                                                       | `1` gives every NEW account sample lists, tags and tasks. Existing accounts are not touched.                                                                                                                                                                                       |
 | `KAAM_STATIC_DIR`     | `client/dist` next to the server                                          | Directory with the built client. The Docker image sets it to `/app/client/dist`.                                                                                                                                                                                                   |
-| `KAAM_TRUST_PROXY`    | unset                                                                     | `1` trusts `X-Forwarded-For`, `-Proto` and `-Host`. Only behind a reverse proxy; see [Security](#security).                                                                                                                                                                        |
+| `KAAM_TRUST_PROXY`    | unset                                                                     | `1` trusts `X-Forwarded-For` and `X-Forwarded-Host`. Only behind a reverse proxy; see [Security](#security).                                                                                                                                                                       |
 
 ## Server picker and several servers
 
@@ -137,7 +137,7 @@ To use an app served by server A with server B:
 
 **Content-Security-Policy.** Responses carry a strict policy, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. One part is deliberately loose: `connect-src` is `'self' https: http:`. The server picker lets you type any server, and the policy cannot know which, so the app may connect to any https or http origin. The cost: script injected into the page could send data to any server. The rest of the policy (no third-party scripts, no inline scripts except the hashed theme script, Markdown sanitised with DOMPurify) exists to keep injection out in the first place.
 
-**Reverse proxy and HTTPS.** Put Kaam behind a proxy that terminates HTTPS if it is reachable beyond your own machine. Then set `KAAM_TRUST_PROXY=1` so the server honours `X-Forwarded-For` (so the rate limits see real client addresses), `-Proto` and `-Host`. Set it only when exactly one proxy hop sits in front and it is the sole way to reach the server: Kaam reads the rightmost entry of each forwarded header (the one that proxy appended), so with two proxies in a chain it would see the inner proxy, and with direct access a client can forge the headers. Plain HTTP sends passwords and tokens unencrypted, so use HTTPS through a proxy for anything beyond a network you trust. A minimal Caddy setup:
+**Reverse proxy and HTTPS.** Put Kaam behind a proxy that terminates HTTPS if it is reachable beyond your own machine. Then set `KAAM_TRUST_PROXY=1` so the server honours `X-Forwarded-For` (so the rate limits see real client addresses) and `X-Forwarded-Host` (for the cross-site checks). Set it only when exactly one proxy hop sits in front and it is the sole way to reach the server: Kaam reads the rightmost entry of each forwarded header (the one that proxy appended), so with two proxies in a chain it would see the inner proxy, and with direct access a client can forge the headers. Plain HTTP sends passwords and tokens unencrypted, so use HTTPS through a proxy for anything beyond a network you trust. A minimal Caddy setup:
 
 ```
 kaam.example.com {
@@ -187,30 +187,6 @@ What needs the network: logging in and signing up, the calendar feed URL (it upd
 
 Every account has its own feed, and the token in the URL identifies the account. Settings shows the feed URL: `https://your-host/feeds/tasks.ics?token=...`. Add `&tags=home,work` to limit it to tasks with those tags, and `&mode=all` to require all of them (the default is any). It returns tasks with a due date as iCalendar items (completed ones included). Subscribe to it from any calendar app. Calendar apps poll on their own schedule, so changes can take a while to show up.
 
-## Backup and restore
-
-The database is SQLite in WAL mode, so do not copy `kaam.db` alone while the server runs. Use SQLite's online backup through the bundled driver, which gives a consistent file:
-
-```sh
-# Docker Compose
-docker compose exec kaam node -e "const D=require('better-sqlite3'); new D(process.env.KAAM_DB,{readonly:true}).backup('/data/backup.db').then(()=>console.log('ok'))"
-docker compose cp kaam:/data/backup.db ./kaam-backup.db
-
-# Without Docker (from the repository root, with KAAM_DB set as in "Run without Docker")
-node -e "const D=require('better-sqlite3'); new D(process.env.KAAM_DB,{readonly:true}).backup('backup.db').then(()=>console.log('ok'))"
-```
-
-Restore:
-
-1. Stop Kaam (`docker compose stop kaam`).
-2. Replace `kaam.db` with the backup and delete `kaam.db-wal` and `kaam.db-shm` if present. With Docker, do this in a throwaway container that mounts the `kaam-data` volume (for example `docker run --rm -v kaam-data:/data -v "$PWD":/b alpine sh -c 'rm -f /data/kaam.db* && cp /b/kaam-backup.db /data/kaam.db && chown 1000:1000 /data/kaam.db'`). The volume's name is prefixed with the Compose project name (see `docker volume ls`), and the file must be owned by the `node` user (uid 1000).
-3. Start Kaam. If you start with an empty volume and no backup, the sample data is created unless `KAAM_SEED=0`.
-4. A backup also carries the calendar feed token, the session signing secret and the list of signed-out sessions as of the backup. After restoring, rotate the feed token in Settings, and change `KAAM_PASSWORD` if you signed a device out since the backup (that sign-out is not in the older file, so the session would work again).
-
-How clients notice a changed server: every pull returns the database's `instanceId` and the current sequence number. A device resets its local copy from the server when the `instanceId` differs (the database was recreated from scratch, so it has a new id) or when its cursor is ahead of the server's sequence (an older backup was restored). A backup keeps the `instanceId` of the database it came from, so a restore is detected only through the cursor check. The reset keeps the device's pending changes and re-sends them, but rows the device had already synced that the new database lacks disappear from that device.
-
-Caveats are listed below; the important one is that restoring a backup of the same database is only detected when it is older than what a device has already synced.
-
 ## Data layout, backup and restore
 
 ```
@@ -248,7 +224,7 @@ Without Docker, run the same `node -e "..."` from the repository root with `KAAM
 Restore:
 
 1. Stop Kaam (`docker compose stop kaam`).
-2. Replace the data: delete `kaam.db`, its `-wal` and `-shm` files and the whole `users/` directory, then put the backed-up `kaam.db` and `users/` in place. With Docker, do this in a throwaway container that mounts the `kaam-data` volume, for example `docker run --rm -v kaam-data:/data -v "$PWD/kaam-backup":/b alpine sh -c 'rm -rf /data/kaam.db* /data/users && cp -r /b/. /data/ && chown -R 1000:1000 /data'`. The volume's name is prefixed with the Compose project name (see `docker volume ls`), and the files must be owned by the `node` user (uid 1000).
+2. Replace the data: delete `kaam.db`, its `-wal` and `-shm` files and the whole `users/` directory, then put the backed-up `kaam.db` and `users/` in place. With Docker, do this in a throwaway container that mounts the `kaam-data` volume, for example `docker run --rm -v kaam-data:/data -v "$PWD/kaam-backup":/b alpine sh -c 'test -f /b/kaam.db && test -d /b/users || { echo "No backup found at /b: check the path"; exit 1; }; rm -rf /data/kaam.db* /data/users && cp -r /b/. /data/ && chown -R 1000:1000 /data'`. The check matters: if the backup path is wrong (or not shared with Docker's VM, as with some Docker setups on macOS), Docker mounts an empty directory and the command would otherwise wipe the volume. The volume's name is prefixed with the Compose project name (see `docker volume ls`), and the files must be owned by the `node` user (uid 1000).
 3. Start Kaam.
 
 A restore rolls back **everything together**: accounts (password changes, and accounts created or deleted since the backup), sessions (a token revoked since then works again, and sign-outs are undone), feed tokens (rotate one you rotated because it leaked) and every user's tasks. Restore `kaam.db` and `users/` from the same backup; files from different times can leave an account without its tasks or tasks without an account.
