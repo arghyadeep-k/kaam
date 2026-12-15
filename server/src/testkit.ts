@@ -22,6 +22,8 @@ export function testConfig(over: Partial<Config> = {}): Config {
     host: '127.0.0.1',
     dbPath: ':memory:',
     password: null,
+    insecureNoAuth: true,
+    allowedHosts: [],
     serverName: 'test-server',
     seed: false,
     staticDir: null,

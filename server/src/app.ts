@@ -11,11 +11,12 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { RateLimiter, safeEqual, Sessions } from './auth';
-import { VERSION, type Config } from './config';
+import { configError, noAuthHosts, VERSION, type Config } from './config';
 import { crudRoutes, loadViews } from './crud';
 import type { Db } from './db';
 import { body, HttpError } from './http';
 import { seedIfEmpty } from './seed';
+import { originGuard } from './origin';
 import { mountStatic, securityHeaders } from './static';
 import { Store } from './store';
 
@@ -49,6 +50,8 @@ function clientIp(c: Context, trustProxy: boolean): string {
 }
 
 export function createServer({ db, config, now = () => new Date() }: AppOptions): Server {
+  const problem = configError(config);
+  if (problem) throw new Error(problem);
   const store = new Store(db, now);
   if (config.seed) seedIfEmpty(store);
   store.ensureInbox();
@@ -77,6 +80,14 @@ export function createServer({ db, config, now = () => new Date() }: AppOptions)
       if (!c.res.headers.has(k)) c.res.headers.set(k, v);
     }
   });
+
+  app.use(
+    '*',
+    originGuard({
+      trustProxy: config.trustProxy,
+      allowedHosts: config.password ? null : noAuthHosts(config),
+    }),
+  );
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status);

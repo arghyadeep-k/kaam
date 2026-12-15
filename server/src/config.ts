@@ -8,8 +8,12 @@ export interface Config {
   port: number;
   host: string;
   dbPath: string;
-  /** Unset means the API is open. */
+  /** Null means no sign-in; only allowed together with `insecureNoAuth`. */
   password: string | null;
+  /** KAAM_INSECURE_NO_AUTH=1: the explicit opt-out that lets the server run without a password. */
+  insecureNoAuth: boolean;
+  /** Hostnames accepted in no-auth mode besides IP literals and localhost (KAAM_ALLOWED_HOSTS). */
+  allowedHosts: string[];
   serverName: string;
   seed: boolean;
   /** Absolute directory with the built client, or null to serve no static files. */
@@ -26,6 +30,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     host: env.KAAM_HOST || '0.0.0.0',
     dbPath: env.KAAM_DB || './data/kaam.db',
     password: env.KAAM_PASSWORD ? env.KAAM_PASSWORD : null,
+    insecureNoAuth: env.KAAM_INSECURE_NO_AUTH === '1',
+    allowedHosts: (env.KAAM_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase().replace(/\.$/, ''))
+      .filter(Boolean),
     serverName: env.KAAM_SERVER_NAME || hostname(),
     seed: env.KAAM_SEED !== '0',
     // The server package is the parent of both src/ (tsx) and dist/ (built).
@@ -34,4 +43,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       : resolve(here, '..', '..', 'client', 'dist'),
     trustProxy: env.KAAM_TRUST_PROXY === '1',
   };
+}
+
+/** Why this config must not start, or null. A password is required unless explicitly waived. */
+export function configError(config: Config): string | null {
+  if (config.password || config.insecureNoAuth) return null;
+  return (
+    'KAAM_PASSWORD is not set. Set a password, or set KAAM_INSECURE_NO_AUTH=1 to run with no ' +
+    'sign-in (anyone who can reach this server can read and change every task).'
+  );
+}
+
+/** Hostnames accepted in no-auth mode: the configured list plus this machine's own names. */
+export function noAuthHosts(config: Config): Set<string> {
+  const own = hostname().toLowerCase().replace(/\.$/, '');
+  const base = own.replace(/\.local$/, '');
+  return new Set([...config.allowedHosts, own, base, `${base}.local`]);
 }

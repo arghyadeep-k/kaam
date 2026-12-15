@@ -1,9 +1,14 @@
 import { serve } from '@hono/node-server';
 import { createServer } from './app';
-import { loadConfig } from './config';
+import { configError, loadConfig } from './config';
 import { openDb } from './db';
 
 const config = loadConfig();
+const problem = configError(config);
+if (problem) {
+  console.error(`Kaam will not start: ${problem}`);
+  process.exit(1);
+}
 const db = openDb(config.dbPath);
 const { app, maintain } = createServer({ db, config });
 
@@ -13,8 +18,12 @@ maintenance.unref();
 
 if (!config.password) {
   console.warn(
-    'WARNING: KAAM_PASSWORD is not set; the API is open to anyone who can reach this server.',
+    'WARNING: running with no sign-in (KAAM_INSECURE_NO_AUTH=1). Anyone who can reach this ' +
+      'server can read and change every task. Only hostnames that are IP addresses, localhost, ' +
+      'this machine’s name or listed in KAAM_ALLOWED_HOSTS are accepted.',
   );
+} else if (config.insecureNoAuth) {
+  console.warn('KAAM_INSECURE_NO_AUTH is ignored because KAAM_PASSWORD is set.');
 }
 
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
