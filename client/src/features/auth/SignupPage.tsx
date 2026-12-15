@@ -43,7 +43,7 @@ export function SignupPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (pending || !online) return;
+    if (pending || !online || server.pending) return;
     const user = normalizeUsername(username);
     const errs: FieldErrors = {};
     if (!user) errs.username = 'Choose a username.';
@@ -98,7 +98,7 @@ export function SignupPage() {
   const loginHref = authHref('/login', { server: serverParam, next });
   const closed = server.signups === 'closed' || server.setupRequired;
   return (
-    <AuthLayout serverName={server.name}>
+    <AuthLayout serverName={server.name} foreignHost={server.foreign ? server.host : null}>
       <div className={styles.head}>
         <h1 className={styles.title}>Create your account</h1>
         <p className={styles.sub}>Pick a username and password for this server.</p>
@@ -164,7 +164,7 @@ export function SignupPage() {
               variant="primary"
               type="submit"
               className={styles.submit}
-              disabled={pending || !online}
+              disabled={pending || !online || !!server.pending}
             >
               {pending ? 'Creating account…' : 'Create account'}
             </Button>

@@ -34,11 +34,12 @@
   font-weight: 600;
   color: var(--ink);
   min-width: 0;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 0;
 }
 .nameText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .dot {
   width: 8px;
@@ -155,6 +156,7 @@
 }
 .go {
   height: 40px;
+  padding: 0 16px;
 }
 .spinner {
   width: 14px;
@@ -173,4 +175,34 @@
   .spinner {
     animation-duration: 2.4s;
   }
+}
+.host {
+  font-weight: 500;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+.foreign {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+}
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--danger);
+  background: var(--surface);
+}
+.confirmText {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+/* An empty live region still takes a flex gap; pull it back so the buttons sit where the artboard has them. */
+.live:empty {
+  margin-top: -8px;
 }

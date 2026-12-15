@@ -15,7 +15,11 @@ vi.mock('../../data/account', async () =>
 beforeEach(() => {
   fake.reset();
   fake.signedOut();
+  sessionStorage.clear();
 });
+
+/** Marks a server as chosen by the user in this tab session (what the picker does). */
+const trust = (url: string) => sessionStorage.setItem('kaam.pickedServers', JSON.stringify([url]));
 afterEach(() => vi.restoreAllMocks());
 
 const GOOD_PASSWORD = 'correct horse battery';
@@ -263,7 +267,7 @@ describe('LoginPage after the session expired', () => {
     expect(fake.fns.probeServer).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText('Password'), 'pw');
     await user.click(screen.getByRole('button', { name: 'Log in' }));
-    expect(fake.fns.reLogin).toHaveBeenCalledWith('pw');
+    expect(fake.fns.reLogin).toHaveBeenCalledWith('pw', true);
     expect(fake.fns.logIn).not.toHaveBeenCalled();
     await screen.findByText('TASKS PAGE');
     expect(router.state.location.pathname).toBe('/tasks');
@@ -540,6 +544,7 @@ describe('server picker', () => {
   });
 
   it('goes back to the default server and drops ?server=', async () => {
+    trust(other);
     probeOther();
     const user = userEvent.setup();
     const { router } = renderAt(<LoginPage />, `/login?server=${encodeURIComponent(other)}`);
@@ -553,6 +558,7 @@ describe('server picker', () => {
   });
 
   it('uses the server from the URL for the request', async () => {
+    trust(other);
     probeOther();
     const user = userEvent.setup();
     renderAt(<LoginPage />, `/login?server=${encodeURIComponent(other)}`);
@@ -566,6 +572,7 @@ describe('server picker', () => {
   });
 
   it('warns when the server from the URL cannot be reached', async () => {
+    trust(other);
     fake.fns.probeServer.mockImplementation(async (input: string) =>
       input === 'http://localhost:8787'
         ? fake.probeOk()
@@ -574,6 +581,171 @@ describe('server picker', () => {
     renderAt(<LoginPage />, `/login?server=${encodeURIComponent(other)}`);
     expect(
       await screen.findByText(/Can't reach other\.example\.com\. Check your connection/),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('a server named by the link', () => {
+  const evil = 'http://127.0.0.1:8889';
+  const evilHref = `/login?server=${encodeURIComponent(evil)}`;
+  const probeEvil = () =>
+    fake.fns.probeServer.mockImplementation(async (input: string) =>
+      input.includes('8889')
+        ? fake.probeOk({ name: 'Home server' }, evil) // claims the same name as the real one
+        : fake.probeOk(),
+    );
+
+  it('asks first and sends nothing with credentials until the user chooses', async () => {
+    probeEvil();
+    const user = userEvent.setup();
+    renderAt(<LoginPage />, evilHref);
+    const prompt = await screen.findByRole('alert');
+    await waitFor(() => expect(prompt).toHaveTextContent('127.0.0.1:8889 (Home server)'));
+    expect(prompt).toHaveTextContent(
+      'This link wants you to sign in on 127.0.0.1:8889 (Home server), not Home server.',
+    );
+    // the form stays on the default server and cannot be submitted
+    expect(screen.getByTestId('server-name')).toHaveTextContent('Home server');
+    expect(screen.queryByTestId('server-host')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeDisabled();
+    await user.type(screen.getByLabelText('Username'), 'arghya');
+    await user.type(screen.getByLabelText('Password'), 'pw{Enter}');
+    expect(fake.fns.logIn).not.toHaveBeenCalled();
+  });
+
+  it('"Use <host>" accepts it: the host and a marker are shown, and the request goes there', async () => {
+    probeEvil();
+    const user = userEvent.setup();
+    renderAt(<LoginPage />, evilHref);
+    await user.click(await screen.findByRole('button', { name: 'Use 127.0.0.1:8889' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('server-host')).toHaveTextContent('127.0.0.1:8889');
+    expect(screen.getAllByText("Not this site's server").length).toBeGreaterThanOrEqual(2); // row and aside
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
+    await user.type(screen.getByLabelText('Username'), 'arghya');
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(fake.fns.logIn).toHaveBeenCalledWith(expect.objectContaining({ serverUrl: evil }));
+  });
+
+  it('"Stay on <default>" drops the parameter and enables the form', async () => {
+    probeEvil();
+    const user = userEvent.setup();
+    const { router } = renderAt(<LoginPage />, evilHref);
+    await user.click(await screen.findByRole('button', { name: 'Stay on Home server' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(router.state.location.search).toBe('');
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
+  });
+
+  it('also blocks Sign up', async () => {
+    probeEvil();
+    renderAt(<SignupPage />, `/signup?server=${encodeURIComponent(evil)}`);
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+  });
+
+  it('a server picked in this tab survives the Sign up and Log in links without a prompt', async () => {
+    probeEvil();
+    const user = userEvent.setup();
+    const first = renderAt(<LoginPage />, '/login');
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.type(screen.getByLabelText('Server address'), evil);
+    await user.click(screen.getByRole('button', { name: 'Use this server' }));
+    await waitFor(() => expect(screen.getByTestId('server-host')).toBeInTheDocument());
+    const href = screen.getByRole('link', { name: 'Create an account' }).getAttribute('href')!;
+    expect(href).toBe(`/signup?server=${encodeURIComponent(evil)}`);
+    first.unmount();
+    // the Sign up page of the same tab session: no prompt
+    renderAt(<SignupPage />, href);
+    await waitFor(() =>
+      expect(screen.getByTestId('server-host')).toHaveTextContent('127.0.0.1:8889'),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+  });
+
+  it('always shows the host of a non-default server, even with a reused name', async () => {
+    trust(evil);
+    probeEvil();
+    renderAt(<SignupPage />, `/signup?server=${encodeURIComponent(evil)}`);
+    await waitFor(() =>
+      expect(screen.getByTestId('server-host')).toHaveTextContent('127.0.0.1:8889'),
+    );
+    expect(screen.getByTestId('server-name')).toHaveTextContent('Home server');
+  });
+
+  it('shows the host when the server name is unknown', async () => {
+    trust(evil);
+    fake.fns.probeServer.mockImplementation(async (input: string) =>
+      input.includes('8889')
+        ? { ok: false as const, serverUrl: evil, reason: 'unreachable' as const, message: 'x' }
+        : fake.probeOk(),
+    );
+    renderAt(<LoginPage />, evilHref);
+    await waitFor(() =>
+      expect(screen.getByTestId('server-host')).toHaveTextContent('127.0.0.1:8889'),
+    );
+  });
+
+  it('does not show a host for the default server', async () => {
+    renderAt(<LoginPage />, '/login');
+    await waitFor(() => expect(screen.getByTestId('server-name')).toHaveTextContent('Home server'));
+    expect(screen.queryByTestId('server-host')).toBeNull();
+    expect(screen.queryByText("Not this site's server")).toBeNull();
+  });
+});
+
+describe('picker details', () => {
+  it('Escape closes the panel and returns focus to Change', async () => {
+    const user = userEvent.setup();
+    renderAt(<LoginPage />, '/login');
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByLabelText('Server address')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('Server address')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus();
+  });
+
+  it('shows the hint for a server that does not allow this app', async () => {
+    const user = userEvent.setup();
+    fake.fns.probeServer.mockImplementation(async (input: string) =>
+      input === 'http://localhost:8787'
+        ? fake.probeOk()
+        : ({
+            ok: false,
+            serverUrl: 'https://nope.example.com',
+            reason: 'origin-not-allowed',
+            message: 'nope.example.com refused this page.',
+          } as never),
+    );
+    renderAt(<LoginPage />, '/login');
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.type(screen.getByLabelText('Server address'), 'nope.example.com');
+    await user.click(screen.getByRole('button', { name: 'Use this server' }));
+    expect(
+      await screen.findByText(/nope\.example\.com refused this page\. Ask its admin/),
+    ).toHaveTextContent('KAAM_CORS_ORIGINS');
+  });
+
+  it('passes "Keep me signed in" to the re-login', async () => {
+    const user = userEvent.setup();
+    renderAt(<LoginPage relogin={FAKE_ACCOUNT} />, '/login');
+    await user.click(screen.getByRole('checkbox', { name: 'Keep me signed in on this device' }));
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(fake.fns.reLogin).toHaveBeenCalledWith('pw', false);
+  });
+
+  it('says minutes for long waits', async () => {
+    const user = userEvent.setup();
+    fake.fns.logIn.mockRejectedValue(new AuthError('slow', 429, null, 900));
+    renderAt(<LoginPage />, '/login');
+    await user.type(screen.getByLabelText('Username'), 'arghya');
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(
+      await screen.findByText('Too many attempts. Try again in 15 minutes.'),
     ).toBeInTheDocument();
   });
 });

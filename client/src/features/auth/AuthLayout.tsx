@@ -5,11 +5,13 @@ import styles from './AuthLayout.module.css';
 interface Props {
   /** The server's name for the aside's status line. */
   serverName: string;
+  /** Set when the server is not the one that served this app: its host is shown with a marker. */
+  foreignHost?: string | null;
   children: ReactNode;
 }
 
 /** The dark aside (a logo bar with the server line at phone width) beside the form column. */
-export function AuthLayout({ serverName, children }: Props) {
+export function AuthLayout({ serverName, foreignHost, children }: Props) {
   return (
     <div className={styles.root}>
       <aside className={styles.aside}>
@@ -45,7 +47,12 @@ export function AuthLayout({ serverName, children }: Props) {
         </div>
         <div className={styles.server}>
           <span aria-hidden="true" className={styles.dot} />
-          <span className={styles.serverName}>{serverName}</span>
+          <span className={styles.serverName}>
+            {foreignHost && foreignHost !== serverName
+              ? `${foreignHost} · ${serverName}`
+              : serverName}
+          </span>
+          {foreignHost && <span className={styles.foreign}>Not this site&apos;s server</span>}
         </div>
       </aside>
       <main className={styles.main}>

@@ -2,6 +2,10 @@ import { AuthError } from '../../data/account';
 
 export function retryCopy(seconds: number | null): string {
   if (seconds === null) return 'Too many attempts. Try again in a minute.';
+  if (seconds > 90) {
+    const m = Math.ceil(seconds / 60);
+    return `Too many attempts. Try again in ${m} minutes.`;
+  }
   const n = Math.max(1, Math.ceil(seconds));
   return `Too many attempts. Try again in ${n} ${n === 1 ? 'second' : 'seconds'}.`;
 }

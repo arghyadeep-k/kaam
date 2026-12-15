@@ -11,6 +11,8 @@ export interface HarnessConfig {
   name?: string;
   unsynced?: number;
   delay?: number;
+  /** Servers already chosen in this tab session (sessionStorage), so `?server=` is applied without a prompt. */
+  trusted?: string[];
 }
 
 /**
@@ -52,6 +54,7 @@ export async function openHarness(
 ): Promise<void> {
   await page.addInitScript((c) => {
     (window as unknown as { __KAAM_HARNESS__: unknown }).__KAAM_HARNESS__ = c;
+    sessionStorage.setItem('kaam.pickedServers', JSON.stringify(c.trusted ?? []));
   }, cfg);
   await page.goto(base + path);
 }

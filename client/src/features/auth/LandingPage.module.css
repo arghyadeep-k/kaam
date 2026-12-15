@@ -9,7 +9,7 @@
   border-bottom: 1px solid var(--border);
 }
 .headerIn {
-  max-width: 1200px;
+  max-width: 1264px;
   margin: 0 auto;
   padding: 16px 32px;
   display: flex;
@@ -57,7 +57,7 @@
   font-size: 14px;
 }
 .hero {
-  max-width: 1200px;
+  max-width: 1264px;
   margin: 0 auto;
   padding: 80px 32px 72px;
   display: flex;
@@ -279,7 +279,7 @@
   border-bottom: 1px solid var(--border);
 }
 .sectionIn {
-  max-width: 1200px;
+  max-width: 1264px;
   margin: 0 auto;
   padding: 80px 32px;
   display: flex;
@@ -343,7 +343,7 @@
 }
 
 .selfHost {
-  max-width: 1200px;
+  max-width: 1264px;
   margin: 0 auto;
   padding: 80px 32px;
   display: flex;
@@ -414,7 +414,7 @@
 }
 
 .ctaWrap {
-  max-width: 1200px;
+  max-width: 1264px;
   margin: 0 auto;
   padding: 0 32px 80px;
 }
@@ -477,7 +477,7 @@
   background: var(--surface);
 }
 .footerIn {
-  max-width: 1200px;
+  max-width: 1264px;
   margin: 0 auto;
   padding: 24px 32px;
   display: flex;

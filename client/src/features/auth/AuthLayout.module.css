@@ -139,3 +139,12 @@
     padding: 28px 20px 40px;
   }
 }
+.foreign {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--aside-muted);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--aside-ink);
+}

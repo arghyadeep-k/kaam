@@ -71,7 +71,14 @@ export const SCREENS: Screen[] = [
   {
     name: 'login-other-server',
     path: '/login?server=https%3A%2F%2Fnotes.example.com',
+    cfg: { trusted: ['https://notes.example.com'] },
     ready: async (page) => expect(server(page)).toHaveText('Notes server'),
+  },
+  {
+    name: 'login-link-confirm',
+    path: '/login?server=https%3A%2F%2Fnotes.example.com',
+    ready: async (page) =>
+      expect(page.getByRole('alert')).toContainText('notes.example.com (Notes server)'),
   },
   {
     name: 'signup',

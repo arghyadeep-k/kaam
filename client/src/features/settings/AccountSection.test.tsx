@@ -25,7 +25,15 @@ function mount() {
           </>
         ),
       },
-      { path: '/', element: <p>HOME PAGE</p> },
+      {
+        path: '/',
+        element: (
+          <>
+            <p>HOME PAGE</p>
+            <ToastRegion placement="desktop" />
+          </>
+        ),
+      },
     ],
     { initialEntries: ['/settings'] },
   );
@@ -281,6 +289,16 @@ describe('Account section', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Log out anyway' }));
       await waitFor(() =>
         expect(fake.fns.logOut).toHaveBeenLastCalledWith({ discardUnsynced: true }),
+      );
+    });
+
+    it('explains when the server could not be told (revoked: false)', async () => {
+      const user = userEvent.setup();
+      fake.fns.logOut.mockResolvedValue({ revoked: false });
+      mount();
+      await user.click(screen.getByRole('button', { name: 'Log out' }));
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        "Signed out on this device. The server couldn't be reached, so this session stays active until it expires",
       );
     });
 
