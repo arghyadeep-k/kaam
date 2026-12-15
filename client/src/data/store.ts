@@ -50,6 +50,8 @@ export interface FullStatus extends SyncStatus {
   serverName: string | null;
   /** Last time the sync engine in any tab talked to the server. */
   lastSyncedAt: string | null;
+  /** The server's message for the failure behind the `error` state (this tab only), else null. */
+  errorMessage: string | null;
 }
 
 export interface StoreOptions {
@@ -128,6 +130,7 @@ export class DataStore {
   private issuesV: SyncIssue[] = [];
   private lastSyncedV: string | null = null;
   private stateV: SyncState;
+  private errorMessageV: string | null = null;
   private statusV: FullStatus;
 
   private constructor(
@@ -148,6 +151,7 @@ export class DataStore {
       issues: [],
       lastSyncedAt: null,
       serverName: null,
+      errorMessage: null,
     };
   }
 
@@ -363,6 +367,7 @@ export class DataStore {
       issues: this.issuesV,
       lastSyncedAt: this.lastSyncedV,
       serverName: this.settingsV?.serverName ?? null,
+      errorMessage: this.stateV === 'error' ? this.errorMessageV : null,
     };
     const p = this.statusV;
     if (
@@ -370,7 +375,8 @@ export class DataStore {
       p.pending === next.pending &&
       p.issues === next.issues &&
       p.lastSyncedAt === next.lastSyncedAt &&
-      p.serverName === next.serverName
+      p.serverName === next.serverName &&
+      p.errorMessage === next.errorMessage
     )
       return false;
     this.statusV = next;
@@ -717,7 +723,12 @@ export class DataStore {
   }
 
   /** Sets this tab's sync state and tells the other tabs. */
-  setSyncState(state: SyncState, broadcast = true): void {
+  setSyncState(state: SyncState, broadcast = true, errorMessage: string | null = null): void {
+    const msg = state === 'error' ? errorMessage : null;
+    if (msg !== this.errorMessageV) {
+      this.errorMessageV = msg;
+      if (this.stateV === state && this.refreshStatus()) this.notify();
+    }
     if (this.stateV === state) {
       if (broadcast) this.post({ type: 'status', state });
       return;

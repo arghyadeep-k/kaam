@@ -2,6 +2,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 
+import { forwarded } from './proxy';
+
 export const COOKIE = 'kaam_session';
 export const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
 const RENEW_AFTER_MS = (SESSION_MAX_AGE_S * 1000) / 2;
@@ -86,7 +88,7 @@ export class Sessions {
 export function isHttps(c: Context, trustProxy = false): boolean {
   if (new URL(c.req.url).protocol === 'https:') return true;
   if (!trustProxy) return false;
-  return (c.req.header('x-forwarded-proto') ?? '').split(',')[0]?.trim() === 'https';
+  return forwarded(c, 'x-forwarded-proto') === 'https';
 }
 
 /** In-memory sliding-window limiter that counts failed attempts only. */

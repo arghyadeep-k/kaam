@@ -185,4 +185,26 @@ describe('auth enabled', () => {
     expect((await login(app, 'secret', { 'x-forwarded-for': '1.1.1.1' })).status).toBe(429);
     expect((await login(app, 'secret', { 'x-forwarded-for': '2.2.2.2' })).status).toBe(200);
   });
+
+  it('uses the rightmost X-Forwarded-For entry, so a spoofed left side cannot dodge the limit', async () => {
+    const { app } = makeServer({ password: 'secret', trustProxy: true });
+    // nginx appends the real peer (9.9.9.9) after whatever the attacker sent.
+    for (let i = 0; i < 10; i++) {
+      await login(app, 'wrong', { 'x-forwarded-for': `10.0.0.${i}, 9.9.9.9` });
+    }
+    expect((await login(app, 'secret', { 'x-forwarded-for': '10.0.0.200, 9.9.9.9' })).status).toBe(
+      429,
+    );
+    expect((await login(app, 'secret', { 'x-forwarded-for': '10.0.0.1, 8.8.8.8' })).status).toBe(
+      200,
+    );
+  });
+
+  it('reads X-Forwarded-Proto from the right too', async () => {
+    const { app } = makeServer({ password: 'secret', trustProxy: true });
+    const forged = await login(app, 'secret', { 'x-forwarded-proto': 'https, http' });
+    expect(setCookie(forged)).not.toMatch(/Secure/i);
+    const real = await login(app, 'secret', { 'x-forwarded-proto': 'http, https' });
+    expect(setCookie(real)).toMatch(/Secure/i);
+  });
 });

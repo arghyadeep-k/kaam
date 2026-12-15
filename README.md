@@ -19,46 +19,46 @@ cp .env.example .env        # then edit .env and set a real KAAM_PASSWORD
 docker compose up -d --build
 ```
 
-Open http://localhost:8787 and sign in. Data lives in the `kaam-data` Docker volume (`/data/kaam.db` in the container). Compose refuses to start if `KAAM_PASSWORD` is not set.
+Open http://localhost:8787 and sign in. Data lives in the `kaam-data` Docker volume (`/data/kaam.db` in the container). Compose refuses to start if `KAAM_PASSWORD` is not set. If you replace the named volume with a bind mount (`./data:/data`), create the directory yourself first with `mkdir data && sudo chown 1000:1000 data`; Docker would create it owned by root and the server, which runs as uid 1000, could not write to it.
 
 ## Run without Docker
 
-Needs Node 22 and a C++ toolchain only if there is no prebuilt `better-sqlite3` binary for your platform.
+Needs Node 22. `better-sqlite3` ships prebuilt binaries for Linux (x64, arm64), macOS and Windows, so no compiler is needed.
 
 ```sh
 npm ci
 npm run build
-KAAM_PASSWORD='your password' npm start -w @kaam/server
+KAAM_DB="$PWD/data/kaam.db" KAAM_PASSWORD='your password' npm start -w @kaam/server
 ```
 
-The server listens on `0.0.0.0:8787`, stores data in `./data/kaam.db` (relative to where you start it) and serves the built client from `client/dist`.
+The server listens on `0.0.0.0:8787`, stores data in the file named by `KAAM_DB` and serves the built client from `client/dist`.
 
 ## Configuration
 
 All settings are environment variables.
 
-| Variable                | Default                                    | Meaning                                                                                                                                                              |
-| ----------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `KAAM_PASSWORD`         | none (required)                            | The sign-in password. The server refuses to start without it unless `KAAM_INSECURE_NO_AUTH=1`. Changing it signs out every device.                                   |
-| `KAAM_INSECURE_NO_AUTH` | unset                                      | `1` allows running with no password. Read [Security](#security) first. Ignored (with a warning) when `KAAM_PASSWORD` is set.                                         |
-| `KAAM_PORT`             | `8787` (also reads `PORT`)                 | Port to listen on.                                                                                                                                                   |
-| `KAAM_HOST`             | `0.0.0.0` (Docker image: `0.0.0.0`)        | Address to bind. Use `127.0.0.1` to accept local connections only.                                                                                                   |
-| `KAAM_DB`               | `./data/kaam.db` (Docker: `/data/kaam.db`) | Path of the SQLite database. The directory is created if missing.                                                                                                    |
-| `KAAM_SERVER_NAME`      | this machine's hostname                    | Name shown in the app (Settings) and by `/api/health`.                                                                                                               |
-| `KAAM_SEED`             | on                                         | `0` skips the sample lists, tags and tasks that are created on the first run of an empty database.                                                                   |
-| `KAAM_STATIC_DIR`       | `client/dist` next to the server           | Directory with the built client. The Docker image sets it to `/app/client/dist`.                                                                                     |
-| `KAAM_TRUST_PROXY`      | unset                                      | `1` trusts `X-Forwarded-For`, `-Proto` and `-Host`. Only behind a reverse proxy; see [Security](#security).                                                          |
-| `KAAM_ALLOWED_HOSTS`    | empty                                      | Comma-separated host names accepted in no-auth mode, in addition to IP addresses, `localhost`, this machine's hostname and `hostname.local`. Unused with a password. |
+| Variable                | Default                                                                   | Meaning                                                                                                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `KAAM_PASSWORD`         | none (required)                                                           | The sign-in password. The server refuses to start without it unless `KAAM_INSECURE_NO_AUTH=1`. Changing it signs out every device.                                                                                             |
+| `KAAM_INSECURE_NO_AUTH` | unset                                                                     | `1` allows running with no password. Read [Security](#security) first. Ignored (with a warning) when `KAAM_PASSWORD` is set.                                                                                                   |
+| `KAAM_PORT`             | `8787` (also reads `PORT`, but not in Docker: the image sets `KAAM_PORT`) | Port to listen on.                                                                                                                                                                                                             |
+| `KAAM_HOST`             | `0.0.0.0`                                                                 | Address to bind. Use `127.0.0.1` to accept local connections only.                                                                                                                                                             |
+| `KAAM_DB`               | `./data/kaam.db` (Docker: `/data/kaam.db`)                                | Path of the SQLite database. The directory is created if missing. A relative path is relative to the server's working directory, which is `server/` under `npm start -w @kaam/server`, so use an absolute path outside Docker. |
+| `KAAM_SERVER_NAME`      | this machine's hostname                                                   | Name shown in the app (Settings) and by `/api/health`.                                                                                                                                                                         |
+| `KAAM_SEED`             | on                                                                        | `0` skips the sample lists, tags and tasks that are created on the first run of an empty database.                                                                                                                             |
+| `KAAM_STATIC_DIR`       | `client/dist` next to the server                                          | Directory with the built client. The Docker image sets it to `/app/client/dist`.                                                                                                                                               |
+| `KAAM_TRUST_PROXY`      | unset                                                                     | `1` trusts `X-Forwarded-For`, `-Proto` and `-Host`. Only behind a reverse proxy; see [Security](#security).                                                                                                                    |
+| `KAAM_ALLOWED_HOSTS`    | empty                                                                     | Comma-separated host names accepted in no-auth mode, in addition to IP addresses, `localhost`, this machine's hostname and `hostname.local`. Unused with a password.                                                           |
 
 ## Security
 
 **A password is required.** The server will not start without `KAAM_PASSWORD`. Sign-in sets a `kaam_session` cookie (HttpOnly, SameSite=Lax, 30 days, renewed while in use). The cookie is marked `Secure` when the request arrived over HTTPS. Failed logins are limited to 10 per 15 minutes per client address (kept in memory, reset on restart). Sign-out revokes the session on the server.
 
-**No-auth mode.** `KAAM_INSECURE_NO_AUTH=1` runs Kaam with no sign-in. Use it only on localhost or on a single-user machine you trust. Anyone who can reach the server's port can read and change every task, and nothing is logged about who did. In this mode only these `Host` headers are accepted, and anything else gets `421`: IP addresses, `localhost`, this machine's hostname and `hostname.local`, and names in `KAAM_ALLOWED_HOSTS`. This stops DNS-rebinding, where a hostile web page points its own name at your LAN address to talk to Kaam through your browser. With a password this check is off, because such a page has no session cookie.
+**No-auth mode.** `KAAM_INSECURE_NO_AUTH=1` runs Kaam with no sign-in. Use it only on localhost or on a single-user machine you trust. The risk is the network: anyone who can reach the server's port can read and change every task, and nothing is logged about who did. Always pair it with `KAAM_HOST=127.0.0.1` (or, in Docker Compose, publish the port as `127.0.0.1:8787:8787`) so only this machine can connect. In this mode only these `Host` headers are accepted, and anything else gets `421`: IP addresses, `localhost`, this machine's hostname and `hostname.local`, and names in `KAAM_ALLOWED_HOSTS`. In Docker, "this machine's hostname" is the container's ID, so LAN names such as `mynas.local` must be listed in `KAAM_ALLOWED_HOSTS`. Behind a trusted proxy both the `Host` header and the `X-Forwarded-Host` the proxy adds must be accepted. This stops DNS-rebinding, where a hostile web page points its own name at your LAN address to talk to Kaam through your browser. With a password this check is off, because such a page has no session cookie.
 
 **Cross-site requests are refused in every mode.** A browser request to `/api/*` that is marked cross-site (`Sec-Fetch-Site`, or a mismatching `Origin`) gets `403`. Tools such as curl send neither header and are not affected.
 
-**Reverse proxy and HTTPS.** Put Kaam behind a proxy that terminates HTTPS if it is reachable beyond your own machine. Then set `KAAM_TRUST_PROXY=1` so the server honours `X-Forwarded-Proto` (for the `Secure` cookie flag), `X-Forwarded-For` (so the login rate limit sees real client addresses) and `X-Forwarded-Host`. Set it only when the proxy is the sole way to reach the server; otherwise a client can forge those headers. A minimal Caddy setup:
+**Reverse proxy and HTTPS.** Put Kaam behind a proxy that terminates HTTPS if it is reachable beyond your own machine. Then set `KAAM_TRUST_PROXY=1` so the server honours `X-Forwarded-Proto` (for the `Secure` cookie flag), `X-Forwarded-For` (so the login rate limit sees real client addresses) and `X-Forwarded-Host`. Set it only when exactly one proxy hop sits in front and it is the sole way to reach the server: Kaam reads the rightmost entry of each forwarded header (the one that proxy appended), so with two proxies in a chain it would see the inner proxy, and with direct access a client can forge the headers. Plain HTTP sends the password unencrypted, so use HTTPS through a proxy for anything beyond a network you trust. A minimal Caddy setup:
 
 ```
 kaam.example.com {
@@ -95,14 +95,14 @@ When a new version is deployed, the app shows a "New version available" toast. I
 
 Status line (sidebar footer, phone header, Settings):
 
-| Message                           | Meaning                                                                                        |
-| --------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Synced · offline ready            | Everything is saved on the server and the app works offline.                                   |
-| Syncing…                          | A sync is in progress.                                                                         |
-| Offline · N changes saved locally | The server is unreachable. Changes are kept in the browser and sent when it is back.           |
-| Offline · no pending changes      | Same, with nothing waiting.                                                                    |
-| Sync issue                        | The server returned an error or rejected something. Sync keeps retrying; open the issues list. |
-| Signed out · changes kept locally | The session expired or you signed out. Sign in again; queued changes are kept and then sync.   |
+| Message                           | Meaning                                                                                                                                                                                                                                                     |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Synced · offline ready            | Everything is saved on the server and the app works offline.                                                                                                                                                                                                |
+| Syncing…                          | A sync is in progress.                                                                                                                                                                                                                                      |
+| Offline · N changes saved locally | The server is unreachable. Changes are kept in the browser and sent when it is back.                                                                                                                                                                        |
+| Offline · no pending changes      | Same, with nothing waiting.                                                                                                                                                                                                                                 |
+| Sync issue                        | The server returned an error or could not be used (for example `403` or `421`). The dialog shows the server's message; sync keeps retrying. Operations the server rejects do not change this state; they appear as a separate "N issues" button next to it. |
+| Signed out · changes kept locally | The session expired or you signed out. Sign in again; queued changes are kept and then sync.                                                                                                                                                                |
 
 What needs the network: signing in, the calendar feed URL (it updates when a device syncs), and Settings actions such as rotating the feed token. Everything else works offline.
 
@@ -119,8 +119,8 @@ The database is SQLite in WAL mode, so do not copy `kaam.db` alone while the ser
 docker compose exec kaam node -e "const D=require('better-sqlite3'); new D(process.env.KAAM_DB,{readonly:true}).backup('/data/backup.db').then(()=>console.log('ok'))"
 docker compose cp kaam:/data/backup.db ./kaam-backup.db
 
-# Without Docker (from the repository root)
-node -e "const D=require('better-sqlite3'); new D('data/kaam.db',{readonly:true}).backup('data/backup.db').then(()=>console.log('ok'))"
+# Without Docker (from the repository root, with KAAM_DB set as in "Run without Docker")
+node -e "const D=require('better-sqlite3'); new D(process.env.KAAM_DB,{readonly:true}).backup('backup.db').then(()=>console.log('ok'))"
 ```
 
 Restore:
@@ -128,6 +128,7 @@ Restore:
 1. Stop Kaam (`docker compose stop kaam`).
 2. Replace `kaam.db` with the backup and delete `kaam.db-wal` and `kaam.db-shm` if present. With Docker, do this in a throwaway container that mounts the `kaam-data` volume (for example `docker run --rm -v kaam-data:/data -v "$PWD":/b alpine sh -c 'rm -f /data/kaam.db* && cp /b/kaam-backup.db /data/kaam.db && chown 1000:1000 /data/kaam.db'`). The volume's name is prefixed with the Compose project name (see `docker volume ls`), and the file must be owned by the `node` user (uid 1000).
 3. Start Kaam. If you start with an empty volume and no backup, the sample data is created unless `KAAM_SEED=0`.
+4. A backup also carries the calendar feed token, the session signing secret and the list of signed-out sessions as of the backup. After restoring, rotate the feed token in Settings, and change `KAAM_PASSWORD` if you signed a device out since the backup (that sign-out is not in the older file, so the session would work again).
 
 How clients notice a changed server: every pull returns the database's `instanceId` and the current sequence number. A device resets its local copy from the server when the `instanceId` differs (the database was recreated from scratch, so it has a new id) or when its cursor is ahead of the server's sequence (an older backup was restored). A backup keeps the `instanceId` of the database it came from, so a restore is detected only through the cursor check. The reset keeps the device's pending changes and re-sends them, but rows the device had already synced that the new database lacks disappear from that device.
 

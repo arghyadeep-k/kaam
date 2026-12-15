@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -59,8 +59,33 @@ describe('SyncStatus', () => {
     const dialog = screen.getByRole('dialog', { name: 'Sync issues' });
     expect(dialog).toHaveTextContent('bad date');
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText('bad date')).not.toBeInTheDocument();
+    // Dismiss writes to the store asynchronously; wait for the UI to follow.
+    await waitFor(() => expect(screen.queryByText('bad date')).not.toBeInTheDocument());
     expect(store.getStatus().issues).toEqual([]);
+  });
+});
+
+describe('SyncStatus error dialog', () => {
+  it('shows the server message as plain text, and a generic line without one', async () => {
+    const store = await testStore();
+    render(
+      <DataProvider store={store}>
+        <SignInProvider>
+          <SyncStatus />
+        </SignInProvider>
+      </DataProvider>,
+    );
+    act(() =>
+      store.setSyncState('error', true, 'unknown host; add it to KAAM_ALLOWED_HOSTS <b>x</b>'),
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Sync issue/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Sync issues' });
+    expect(dialog).toHaveTextContent(
+      'The server said: unknown host; add it to KAAM_ALLOWED_HOSTS <b>x</b>.',
+    );
+    expect(dialog.querySelector('b')).toBeNull();
+    act(() => store.setSyncState('error', true, null));
+    expect(dialog).toHaveTextContent('The server did not answer properly.');
   });
 });
 

@@ -215,6 +215,9 @@ export class SyncEngine {
 
   private async fail(e: unknown): Promise<void> {
     let state: SyncState = 'error';
+    // The server's own words (e.g. "unknown host; add it to KAAM_ALLOWED_HOSTS"), shown in the issues dialog.
+    let message: string | null = null;
+    if (e instanceof HttpStatusError && e.message !== `HTTP ${e.status}`) message = e.message;
     if (e instanceof NetworkError) state = 'offline';
     else if (e instanceof UnauthorizedError) {
       state = 'signedOut';
@@ -228,7 +231,7 @@ export class SyncEngine {
     } else if (!(e instanceof HttpStatusError)) {
       console.error('[kaam] sync failed', e);
     }
-    this.store.setSyncState(state);
+    this.store.setSyncState(state, true, message);
     if (state === 'signedOut') return; // stays stopped until sign-in
     this.schedule(backoffDelay(this.attempt++, this.env.rand));
   }

@@ -3,7 +3,11 @@ services:
     build: .
     restart: unless-stopped
     ports:
+      # LAN access (sign in with the password). Plain HTTP sends that password unencrypted over the
+      # LAN; put an HTTPS reverse proxy in front for anything beyond a trusted network.
       - '8787:8787'
+      # Behind a reverse proxy on the same host, publish on loopback only instead:
+      # - '127.0.0.1:8787:8787'
     volumes:
       - kaam-data:/data
     environment:

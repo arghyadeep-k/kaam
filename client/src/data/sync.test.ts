@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NetworkError } from './api';
+import { HttpStatusError, NetworkError } from './api';
 import { createTask, deleteTask, updateTask } from './actions';
 import { SyncEngine } from './sync';
 import { FakeServer, fakeEnv, serverError, testStore } from './testkit';
@@ -196,6 +196,22 @@ describe('sync: status and failures', () => {
     server.failWith = serverError(503);
     await engine.syncNow();
     expect(store.getStatus().state).toBe('error');
+  });
+
+  it('keeps the server message for a 403/421 and clears it after a good sync', async () => {
+    const { server, store, engine } = await setup();
+    server.failWith = new HttpStatusError(421, 'unknown host; add it to KAAM_ALLOWED_HOSTS');
+    await engine.syncNow();
+    expect(store.getStatus()).toMatchObject({
+      state: 'error',
+      errorMessage: 'unknown host; add it to KAAM_ALLOWED_HOSTS',
+    });
+    server.failWith = serverError(500);
+    await engine.syncNow();
+    expect(store.getStatus().errorMessage).toBeNull();
+    server.failWith = null;
+    await engine.syncNow();
+    expect(store.getStatus()).toMatchObject({ state: 'synced', errorMessage: null });
   });
 
   it('a 401 is signedOut, keeps the outbox, and stops until sign-in', async () => {

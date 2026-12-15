@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import type { Context, MiddlewareHandler } from 'hono';
+import { forwarded } from './proxy';
 
 /**
  * Two browser-side protections.
@@ -34,10 +35,16 @@ export function hostAllowed(host: string, allowed: ReadonlySet<string>): boolean
 /** The host the browser addressed: X-Forwarded-Host behind a trusted proxy, else the request URL. */
 function requestHost(c: Context, trustProxy: boolean): string {
   if (trustProxy) {
-    const fwd = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
+    const fwd = forwarded(c, 'x-forwarded-host');
     if (fwd) return fwd.toLowerCase();
   }
   return new URL(c.req.url).host.toLowerCase();
+}
+
+function hostsAllowed(c: Context, trustProxy: boolean, allowed: ReadonlySet<string>): boolean {
+  if (!hostAllowed(new URL(c.req.url).host, allowed)) return false;
+  const fwd = trustProxy ? forwarded(c, 'x-forwarded-host') : undefined;
+  return fwd === undefined || hostAllowed(fwd, allowed);
 }
 
 export function isCrossSite(c: Context, trustProxy: boolean): boolean {
@@ -59,7 +66,9 @@ export function originGuard(opts: {
   allowedHosts: ReadonlySet<string> | null;
 }): MiddlewareHandler {
   return async (c, next) => {
-    if (opts.allowedHosts && !hostAllowed(requestHost(c, opts.trustProxy), opts.allowedHosts)) {
+    // No-auth mode: the host the browser used AND the one the proxy claims must both be allowed, so
+    // a rebinding page cannot launder its own name through a forged X-Forwarded-Host.
+    if (opts.allowedHosts && !hostsAllowed(c, opts.trustProxy, opts.allowedHosts)) {
       return c.json(
         { error: 'unknown host; add it to KAAM_ALLOWED_HOSTS or set KAAM_PASSWORD' },
         421,

@@ -15,6 +15,7 @@ import { configError, noAuthHosts, VERSION, type Config } from './config';
 import { crudRoutes, loadViews } from './crud';
 import type { Db } from './db';
 import { body, HttpError } from './http';
+import { forwarded } from './proxy';
 import { seedIfEmpty } from './seed';
 import { originGuard } from './origin';
 import { mountStatic, securityHeaders } from './static';
@@ -39,7 +40,7 @@ export interface Server {
 
 function clientIp(c: Context, trustProxy: boolean): string {
   if (trustProxy) {
-    const fwd = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
+    const fwd = forwarded(c, 'x-forwarded-for');
     if (fwd) return fwd;
   }
   try {
@@ -88,6 +89,17 @@ export function createServer({ db, config, now = () => new Date() }: AppOptions)
       allowedHosts: config.password ? null : noAuthHosts(config),
     }),
   );
+
+  // Body size limits, before any handler reads a body. Login is unauthenticated, so it gets a tiny
+  // one; sync keeps its own 5 MB limit below (the generic limit skips it so the two never nest).
+  const tooLarge = (c: Context) => c.json({ error: 'request body too large' }, 413);
+  const loginLimit = bodyLimit({ maxSize: 16 * 1024, onError: tooLarge });
+  const apiLimit = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
+  app.use('/api/*', (c, next) => {
+    if (c.req.path === '/api/auth/login') return loginLimit(c, next);
+    if (c.req.path === '/api/sync') return next();
+    return apiLimit(c, next);
+  });
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status);

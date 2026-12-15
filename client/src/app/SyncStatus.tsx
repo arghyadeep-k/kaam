@@ -95,7 +95,7 @@ function IssuesDialog({ onClose }: { onClose: () => void }) {
       {status.issues.length === 0 ? (
         <p className={styles.note}>
           {status.state === 'error'
-            ? 'The server did not answer properly. Kaam will retry automatically.'
+            ? `${status.errorMessage ? `The server said: ${status.errorMessage}. ` : 'The server did not answer properly. '}Kaam will retry automatically.`
             : 'No issues.'}
         </p>
       ) : (

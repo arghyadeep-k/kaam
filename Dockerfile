@@ -5,15 +5,13 @@
 # `node:22.12-bookworm-slim`, or a digest, and bump it deliberately.
 ARG NODE_IMAGE=node:22-bookworm-slim
 
-# ---- base: toolchain for better-sqlite3, in case no prebuilt binary matches the platform ----
-FROM ${NODE_IMAGE} AS base
-RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ \
- && rm -rf /var/lib/apt/lists/*
-WORKDIR /app
+# better-sqlite3 ships prebuilt binaries inside its npm package (prebuilds/: linux x64 and arm64, glibc
+# and musl), has no install script and never compiles, so no C++ toolchain is needed in any stage.
+# On other CPU architectures `npm ci` would still succeed but the server could not load the database.
 
 # ---- build: all dependencies, then build shared, client and server ----
-FROM base AS build
+FROM ${NODE_IMAGE} AS build
+WORKDIR /app
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
@@ -23,7 +21,8 @@ COPY . .
 RUN npm run build
 
 # ---- prod-deps: only what the server needs at run time (the client is static files) ----
-FROM base AS prod-deps
+FROM ${NODE_IMAGE} AS prod-deps
+WORKDIR /app
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/

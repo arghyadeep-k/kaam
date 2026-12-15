@@ -70,6 +70,31 @@ describe('DNS rebinding guard (no-auth mode only)', () => {
     }
   });
 
+  it('behind a trusted proxy, X-Forwarded-Host cannot launder an unknown Host', async () => {
+    const { app } = makeServer({ trustProxy: true, allowedHosts: ['kaam.lan'] });
+    const spoof = await app.request('http://evil.example/api/sync?cursor=0', {
+      headers: { 'x-forwarded-host': 'localhost' },
+    });
+    expect(spoof.status).toBe(421);
+    // Both must pass; the rightmost forwarded entry is the proxy's.
+    const bad = await app.request('http://127.0.0.1:8787/api/sync?cursor=0', {
+      headers: { 'x-forwarded-host': 'localhost, evil.example' },
+    });
+    expect(bad.status).toBe(421);
+    const ok = await app.request('http://127.0.0.1:8787/api/sync?cursor=0', {
+      headers: { 'x-forwarded-host': 'evil.example, kaam.lan' },
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it('ignores X-Forwarded-Host without a trusted proxy', async () => {
+    const { app } = makeServer();
+    const res = await app.request('http://evil.example/api/sync?cursor=0', {
+      headers: { 'x-forwarded-host': 'localhost' },
+    });
+    expect(res.status).toBe(421);
+  });
+
   it('is skipped when a password is set, so any proxy domain works', async () => {
     const { app } = makeServer({ password: 'pw', insecureNoAuth: false });
     expect((await app.request('http://kaam.example.com/api/sync?cursor=0')).status).toBe(401);
