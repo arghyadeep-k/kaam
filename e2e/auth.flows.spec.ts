@@ -158,6 +158,27 @@ test.describe('server picker', () => {
     expect(await first.taskTitles(ADMIN, PASSWORD)).not.toContain('Lives on the second server');
   });
 
+  test('a link naming another server asks first; nothing is sent until the user agrees', async ({
+    page,
+  }) => {
+    const secondHost = new URL(second.url).host;
+    const seen: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST') seen.push(r.url());
+    });
+    await page.goto(`${first.url}/login?server=${encodeURIComponent(second.url)}`);
+    await expect(page.getByRole('alert')).toContainText(`sign in on ${secondHost} (Second server)`);
+    await expect(page.getByTestId('server-name')).toHaveText('First server');
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeDisabled();
+    expect(seen).toEqual([]);
+    await page.getByRole('button', { name: `Use ${secondHost}` }).click();
+    await expect(page.getByTestId('server-host')).toHaveText(`· ${secondHost}`);
+    await expect(page.getByText("Not this site's server").first()).toBeVisible();
+    await logInAs(page, ADMIN, PASSWORD);
+    await expect(page).toHaveURL(/\/tasks/);
+    await expect(page.getByTestId('account-line')).toHaveText(`Second server · ${ADMIN}`);
+  });
+
   test('explains a server that is not Kaam, unreachable, or not allowed', async ({ page }) => {
     await page.goto(`${first.url}/login`);
     await page.getByRole('button', { name: 'Change' }).click();

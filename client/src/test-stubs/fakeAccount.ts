@@ -71,7 +71,7 @@ export const fake = {
     logIn: vi.fn(async (): Promise<Account> => FAKE_ACCOUNT),
     reLogin: vi.fn(async (password: string) => void password),
     unsyncedChanges: vi.fn(async () => 0),
-    logOut: vi.fn(async () => undefined),
+    logOut: vi.fn(async (): Promise<{ revoked: boolean } | void> => ({ revoked: true })),
     changePassword: vi.fn(async () => undefined),
     updateDisplayName: vi.fn(async (name: string): Promise<AuthUser> => ({ ...FAKE_USER, name })),
     listSessions: vi.fn(async (): Promise<SessionInfo[]> => []),
@@ -92,7 +92,7 @@ export const fake = {
     fake.fns.logIn.mockImplementation(async () => FAKE_ACCOUNT);
     fake.fns.reLogin.mockImplementation(async () => undefined);
     fake.fns.unsyncedChanges.mockImplementation(async () => 0);
-    fake.fns.logOut.mockImplementation(async () => undefined);
+    fake.fns.logOut.mockImplementation(async () => ({ revoked: true }));
     fake.fns.changePassword.mockImplementation(async () => undefined);
     fake.fns.updateDisplayName.mockImplementation(async (name: string) => ({
       ...FAKE_USER,

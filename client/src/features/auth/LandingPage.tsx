@@ -342,8 +342,6 @@ export function LandingPage() {
           <span>Kaam on {serverName}</span>
           <span className={styles.footerLinks}>
             <a href="#self-host">Docs</a>
-            <a href="#self-host">Source code</a>
-            <a href="#self-host">Privacy</a>
           </span>
         </div>
       </footer>

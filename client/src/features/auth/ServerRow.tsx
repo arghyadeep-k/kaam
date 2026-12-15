@@ -5,8 +5,14 @@ import { hostOf, type ServerView } from './useServer';
 import styles from './ServerRow.module.css';
 
 /** Specific copy for each way a probe can fail. */
-export function probeFailureCopy(reason: ProbeFailure, url: string | null): string {
+export function probeFailureCopy(
+  reason: ProbeFailure | 'origin-not-allowed',
+  url: string | null,
+  message?: string,
+): string {
   switch (reason) {
+    case 'origin-not-allowed':
+      return `${message ?? `${url ? hostOf(url) : 'That server'} does not allow this app's address.`} Ask its admin to add ${location.origin} to KAAM_CORS_ORIGINS.`;
     case 'invalid-url':
       return 'That is not a web address. Try something like https://kaam.example.com.';
     case 'mixed-content':
@@ -70,7 +76,7 @@ export function ServerRow({ server, caption, locked }: Props) {
         server.apply(probe);
         setOpen(false);
       } else {
-        setError(probeFailureCopy(probe.reason, probe.serverUrl ?? address.trim()));
+        setError(probeFailureCopy(probe.reason, probe.serverUrl ?? address.trim(), probe.message));
       }
     } finally {
       setBusy(false);
@@ -95,7 +101,22 @@ export function ServerRow({ server, caption, locked }: Props) {
             <span data-testid="server-name" className={styles.nameText}>
               {server.name}
             </span>
+            {server.foreign && server.name !== server.host && (
+              <span data-testid="server-host" className={styles.host}>
+                · {server.host}
+              </span>
+            )}
           </span>
+          {server.foreign && (
+            <span className={styles.foreign}>
+              {server.name === server.host && (
+                <span data-testid="server-host" className={styles.host}>
+                  {server.host}
+                </span>
+              )}{' '}
+              Not this site&apos;s server
+            </span>
+          )}
         </div>
         {!locked && (
           <button
@@ -110,13 +131,53 @@ export function ServerRow({ server, caption, locked }: Props) {
           </button>
         )}
       </div>
+      {server.pending && (
+        <div className={styles.confirm} role="alert">
+          <p className={styles.confirmText}>
+            This link wants you to sign in on <strong>{server.pending.host}</strong>
+            {server.pending.name ? ` (${server.pending.name})` : ''}, not {server.defaultName}.
+          </p>
+          <div className={styles.actions}>
+            <Button
+              variant="primary"
+              size="md"
+              className={styles.go}
+              onClick={server.confirmPending}
+            >
+              Use {server.pending.host}
+            </Button>
+            <Button
+              variant="outline"
+              size="md"
+              className={styles.go}
+              onClick={server.declinePending}
+            >
+              Stay on {server.defaultName}
+            </Button>
+          </div>
+        </div>
+      )}
       {server.status === 'failed' && !open && (
         <p className={styles.warn} role="status">
           Can&apos;t reach {server.name}. Check your connection or change the server.
         </p>
       )}
       {open && (
-        <form id={panelId} className={styles.panel} onSubmit={submit} noValidate>
+        // Escape closes the panel from anywhere inside it.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+        <form
+          id={panelId}
+          className={styles.panel}
+          onSubmit={submit}
+          noValidate
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpen(false);
+            }
+          }}
+        >
           <label htmlFor={inputId} className={styles.panelLabel}>
             Server address
           </label>
@@ -141,7 +202,7 @@ export function ServerRow({ server, caption, locked }: Props) {
           <span id={`${inputId}-help`} className={styles.help}>
             Use any Kaam server. We check the address and show its name before you continue.
           </span>
-          <div aria-live="polite" id={`${inputId}-err`}>
+          <div aria-live="polite" id={`${inputId}-err`} className={styles.live}>
             {error && <p className={styles.error}>{error}</p>}
           </div>
           {recent.length > 0 && (
@@ -182,6 +243,7 @@ export function ServerRow({ server, caption, locked }: Props) {
             <Button
               variant="outline"
               size="md"
+              className={styles.go}
               disabled={busy}
               onClick={() => {
                 server.backToDefault();

@@ -40,7 +40,7 @@ export function LoginPage({ relogin }: { relogin?: Account }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (pending || !online) return;
+    if (pending || !online || server.pending) return;
     const name = normalizeUsername(username);
     const errs: FieldErrors = {};
     if (!name) errs.username = 'Enter your username.';
@@ -57,7 +57,8 @@ export function LoginPage({ relogin }: { relogin?: Account }) {
     }
     setPending(true);
     try {
-      if (relogin) await reLogin(password);
+      if (relogin)
+        await (reLogin as (p: string, remember?: boolean) => Promise<void>)(password, remember);
       else await logIn({ serverUrl: server.url, username: name, password, remember });
       void navigate(next ?? '/', { replace: true });
     } catch (err) {
@@ -81,7 +82,7 @@ export function LoginPage({ relogin }: { relogin?: Account }) {
 
   const serverParam = params.get('server');
   return (
-    <AuthLayout serverName={server.name}>
+    <AuthLayout serverName={server.name} foreignHost={server.foreign ? server.host : null}>
       <div className={styles.head}>
         <h1 className={styles.title}>Welcome back</h1>
         <p className={styles.sub}>
@@ -157,7 +158,7 @@ export function LoginPage({ relogin }: { relogin?: Account }) {
           variant="primary"
           type="submit"
           className={styles.submit}
-          disabled={pending || !online}
+          disabled={pending || !online || !!server.pending}
         >
           {pending ? 'Logging in…' : 'Log in'}
         </Button>

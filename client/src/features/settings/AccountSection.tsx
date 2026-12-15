@@ -343,6 +343,20 @@ function Sessions() {
   );
 }
 
+/**
+ * `logOut` resolves `{ revoked }`: false when the server could not be told, so the session stays
+ * valid there until it expires.
+ */
+function noteRevoked(result: unknown): void {
+  if ((result as { revoked?: boolean } | undefined)?.revoked === false) {
+    showToast({
+      message:
+        "Signed out on this device. The server couldn't be reached, so this session stays active until it expires — use Sign out everywhere from another device to end it now.",
+      timeoutMs: 15000,
+    });
+  }
+}
+
 function LogOut() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -359,10 +373,10 @@ function LogOut() {
           danger: true,
         });
         if (!ok) return;
-        await logOut({ discardUnsynced: true });
+        noteRevoked(await logOut({ discardUnsynced: true }));
       } else {
         try {
-          await logOut({ discardUnsynced: false });
+          noteRevoked(await logOut({ discardUnsynced: false }));
         } catch (err) {
           // Something changed while logging out: it did not sync, so ask before discarding.
           if (!(err instanceof AuthError && err.status === 409)) throw err;
@@ -374,7 +388,7 @@ function LogOut() {
             danger: true,
           });
           if (!ok) return;
-          await logOut({ discardUnsynced: true });
+          noteRevoked(await logOut({ discardUnsynced: true }));
         }
       }
       void navigate('/', { replace: true });
