@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { INBOX_LIST_ID, localInstant, TAG_PALETTE, type Task } from '@kaam/shared';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createServer } from './app';
 import { openDb } from './db';
 import { seedIfEmpty } from './seed';
-import { FIXED_NOW, json, makeServer, pull, testConfig } from './testkit';
+import { prepareStore } from './userstores';
+import { FIXED_NOW, json, makeServer, pull } from './testkit';
 
 const patch = (body: unknown) => json(body, { method: 'PATCH' });
 
@@ -435,7 +435,7 @@ describe('seed', () => {
     const s = seeded();
     const before = s.store.seq;
     expect(seedIfEmpty(s.store)).toBe(false);
-    createServer({ db: s.db, config: testConfig({ seed: true }), now: FIXED_NOW });
+    prepareStore(s.db, FIXED_NOW, true);
     expect(s.store.seq).toBe(before);
     const bare = await pull(makeServer({ seed: false }).app);
     expect(bare.changes.task).toHaveLength(0);

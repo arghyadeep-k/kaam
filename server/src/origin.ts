@@ -1,36 +1,22 @@
-import { isIP } from 'node:net';
 import type { Context, MiddlewareHandler } from 'hono';
+import { COOKIE } from './auth';
+import { originAllowed } from './cors';
 import { forwarded } from './proxy';
 
 /**
- * Two browser-side protections.
+ * Cross-site protection (Phase 2 removes the compatibility cookie, and with it the cookie rule).
  *
- * 1. Cross-site requests: a page on another site must not be able to change data through the
- *    visitor's browser. Browsers send Sec-Fetch-Site (and Origin) with fetches, so any /api
- *    request that a browser marks as coming from elsewhere is refused. Clients that send neither
- *    header (curl, scripts) are not browsers and pass.
+ * 1. A page on another site must not be able to change data through the visitor's browser by
+ *    riding the session cookie: a cross-site /api request that carries the cookie and no
+ *    Authorization header is refused.
+ * 2. Login and sign-up must not be CSRF-able either (the victim's browser would adopt the
+ *    attacker's session): a cross-site POST to them is refused unless its Origin is allowed by
+ *    KAAM_CORS_ORIGINS.
  *
- * 2. DNS rebinding: with no password, a hostile page can point its own hostname at this server's
- *    LAN address and then be "same-origin" with it. The Host header still carries the hostile
- *    name, so in no-auth mode only IP literals, localhost and configured names are accepted.
- *    With a password this check is unnecessary (the rebinding page never has the session
- *    cookie) and is skipped, so reverse proxies on any domain keep working.
+ * Browsers send Sec-Fetch-Site (and Origin) with fetches. Clients that send neither (curl,
+ * scripts) are not browsers and pass. Requests that authenticate with an Authorization header are
+ * not affected: browsers never attach that header on their own, and CORS decides who may send it.
  */
-
-/** Hostname part of a Host value ("name:port", "[v6]:port"), lowercased, without a trailing dot. */
-export function hostnameOf(host: string): string {
-  const h = host.trim().toLowerCase();
-  const name = h.startsWith('[') ? h.slice(1, h.indexOf(']')) : h.replace(/:\d*$/, '');
-  return name.replace(/\.$/, '');
-}
-
-export function hostAllowed(host: string, allowed: ReadonlySet<string>): boolean {
-  const name = hostnameOf(host);
-  if (!name) return false;
-  if (isIP(name)) return true;
-  if (name === 'localhost' || name.endsWith('.localhost')) return true;
-  return allowed.has(name);
-}
 
 /** The host the browser addressed: X-Forwarded-Host behind a trusted proxy, else the request URL. */
 function requestHost(c: Context, trustProxy: boolean): string {
@@ -39,12 +25,6 @@ function requestHost(c: Context, trustProxy: boolean): string {
     if (fwd) return fwd.toLowerCase();
   }
   return new URL(c.req.url).host.toLowerCase();
-}
-
-function hostsAllowed(c: Context, trustProxy: boolean, allowed: ReadonlySet<string>): boolean {
-  if (!hostAllowed(new URL(c.req.url).host, allowed)) return false;
-  const fwd = trustProxy ? forwarded(c, 'x-forwarded-host') : undefined;
-  return fwd === undefined || hostAllowed(fwd, allowed);
 }
 
 export function isCrossSite(c: Context, trustProxy: boolean): boolean {
@@ -60,23 +40,52 @@ export function isCrossSite(c: Context, trustProxy: boolean): boolean {
   }
 }
 
+function carriesSessionCookie(c: Context): boolean {
+  const header = c.req.header('cookie');
+  return header !== undefined && header.split(';').some((p) => p.trim().startsWith(`${COOKIE}=`));
+}
+
+const SESSION_STARTERS = new Set(['/api/auth/login', '/api/auth/signup']);
+
 export function originGuard(opts: {
   trustProxy: boolean;
-  /** Non-null only in no-auth mode: the hostnames accepted besides IPs and localhost. */
-  allowedHosts: ReadonlySet<string> | null;
+  corsOrigins: string[] | '*';
 }): MiddlewareHandler {
   return async (c, next) => {
-    // No-auth mode: the host the browser used AND the one the proxy claims must both be allowed, so
-    // a rebinding page cannot launder its own name through a forged X-Forwarded-Host.
-    if (opts.allowedHosts && !hostsAllowed(c, opts.trustProxy, opts.allowedHosts)) {
-      return c.json(
-        { error: 'unknown host; add it to KAAM_ALLOWED_HOSTS or set KAAM_PASSWORD' },
-        421,
-      );
-    }
-    if (c.req.path.startsWith('/api/') && isCrossSite(c, opts.trustProxy)) {
-      return c.json({ error: 'cross-site request refused' }, 403);
+    if (c.req.path.startsWith('/api/')) {
+      const crossSite = isCrossSite(c, opts.trustProxy);
+      if (
+        crossSite &&
+        c.req.method === 'POST' &&
+        SESSION_STARTERS.has(c.req.path) &&
+        !originAllowed(opts.corsOrigins, c.req.header('origin'))
+      ) {
+        return c.json({ error: 'cross-site request refused' }, 403);
+      }
+      if (crossSite && !c.req.header('authorization') && carriesSessionCookie(c)) {
+        return c.json({ error: 'cross-site request refused' }, 403);
+      }
     }
     await next();
   };
 }
+
+/**
+ * Every /api request that has a body must say it is JSON. A cross-site HTML form can only send
+ * text/plain, multipart or urlencoded bodies without a CORS preflight, so this closes the
+ * "form that smuggles JSON" trick.
+ */
+export const requireJson: MiddlewareHandler = async (c, next) => {
+  const m = c.req.method;
+  if (c.req.path.startsWith('/api/') && m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') {
+    const len = c.req.header('content-length');
+    // Never look at raw.body: the node adapter gives every non-GET request a body stream, even
+    // a bodiless DELETE or POST that sends no Content-Length (browsers do exactly that).
+    const hasBody =
+      (len !== undefined && len !== '0') || c.req.header('transfer-encoding') !== undefined;
+    if (hasBody && !/^application\/json\s*(;|$)/i.test(c.req.header('content-type') ?? '')) {
+      return c.json({ error: 'content type must be application/json' }, 415);
+    }
+  }
+  await next();
+};

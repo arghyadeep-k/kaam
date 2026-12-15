@@ -9,11 +9,11 @@ import {
   type Task,
 } from '@kaam/shared';
 import { describe, expect, it } from 'vitest';
-import { createServer } from './app';
 import { MIGRATIONS, migrate, openDb } from './db';
 import { PULL_PAGE_SIZE } from './store';
 import { seed } from './seed';
-import { Device, FIXED_NOW, json, makeServer, pull, push, taskFields, testConfig } from './testkit';
+import { Device, FIXED_NOW, json, makeServer, pull, push, taskFields } from './testkit';
+import { prepareStore } from './userstores';
 
 const T0 = Date.UTC(2026, 11, 14, 12);
 
@@ -515,9 +515,8 @@ describe('internally generated ops', () => {
       expect(v.ok, JSON.stringify(v)).toBe(true);
     }
     // The Inbox create too.
-    const db2 = openDb(':memory:');
-    const s2 = createServer({ db: db2, config: testConfig(), now: FIXED_NOW });
-    expect((await pull(s2.app)).changes.list.map((l) => l.id)).toEqual([INBOX_LIST_ID]);
+    const store2 = prepareStore(openDb(':memory:'), FIXED_NOW);
+    expect(store2.pull(0).changes.list.map((l) => l.id)).toEqual([INBOX_LIST_ID]);
   });
 });
 
@@ -526,8 +525,7 @@ describe('pull protocol', () => {
     const s = makeServer();
     const id = (await pull(s.app)).instanceId;
     expect(id).toMatch(/^[0-9a-f]{32}$/);
-    const again = createServer({ db: s.db, config: testConfig(), now: FIXED_NOW });
-    expect((await pull(again.app)).instanceId).toBe(id);
+    expect(prepareStore(s.db, FIXED_NOW).instanceId).toBe(id);
     expect((await pull(makeServer().app)).instanceId).not.toBe(id);
   });
 
@@ -632,11 +630,11 @@ describe('tag order for old data and old clients', () => {
   });
 
   it('startup gives legacy tags a sort after the sorted ones, in name order, and syncs it', async () => {
-    const db = openDb(':memory:');
-    insertLegacyTag(db, 'L1', 'zeta');
-    insertLegacyTag(db, 'L2', 'alpha');
-    insertLegacyTag(db, 'S1', 'sorted', 3);
-    const server = createServer({ db, config: testConfig(), now: FIXED_NOW });
+    const server = makeServer();
+    insertLegacyTag(server.db, 'L1', 'zeta');
+    insertLegacyTag(server.db, 'L2', 'alpha');
+    insertLegacyTag(server.db, 'S1', 'sorted', 3);
+    server.store.migrateTagSort(); // what happens when the user's database is opened
     const seqBefore = server.store.seq;
     const tags = (await pull(server.app)).changes.tag;
     const order = [...tags].sort((a, b) => a.sort - b.sort).map((t) => `${t.sort}:${t.name}`);

@@ -10,3 +10,4 @@ export * from './quickAdd';
 export * from './ics';
 export * from './builtins';
 export * from './calendar';
+export * from './auth';

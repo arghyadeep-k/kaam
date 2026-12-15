@@ -6,8 +6,7 @@ import { setStore } from '../instance';
 import { DataStore, type ChannelLike } from '../store';
 import { SyncEngine, type SyncEnv } from '../sync';
 import { isLiveRow } from '../materialize';
-import { makeServer, testConfig, type TestServer } from '../../../../server/src/testkit';
-import { createServer } from '../../../../server/src/app';
+import { makeServer, type TestServer } from '../../../../server/src/testkit';
 import Database from 'better-sqlite3';
 
 export function rng(seed: number) {
@@ -86,21 +85,19 @@ export interface Faults {
 export class ServerBox {
   srv: TestServer;
   cookie = '';
-  constructor(password: string | null = null) {
-    this.srv = makeServer({ password }, () => new Date());
+  constructor() {
+    this.srv = makeServer({}, () => new Date());
   }
   snapshot(): Buffer {
     return this.srv.db.serialize();
   }
   /** Restore an older copy of the same database (same instanceId, lower seq). */
   restore(buf: Buffer) {
-    const db = new Database(buf);
-    const config = testConfig({ password: null });
-    this.srv = { ...createServer({ db, config, now: () => new Date() }), db, config };
+    this.srv = makeServer({}, () => new Date(), { adoptDb: new Database(buf) });
   }
   /** A brand-new database (new instanceId). */
   fresh() {
-    this.srv = makeServer({ password: null }, () => new Date());
+    this.srv = makeServer({}, () => new Date());
   }
   get app() {
     return this.srv.app;
