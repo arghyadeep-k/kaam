@@ -79,10 +79,10 @@ export const requireJson: MiddlewareHandler = async (c, next) => {
   const m = c.req.method;
   if (c.req.path.startsWith('/api/') && m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') {
     const len = c.req.header('content-length');
+    // Never look at raw.body: the node adapter gives every non-GET request a body stream, even
+    // a bodiless DELETE or POST that sends no Content-Length (browsers do exactly that).
     const hasBody =
-      len !== undefined
-        ? len !== '0'
-        : c.req.header('transfer-encoding') !== undefined || c.req.raw.body !== null;
+      (len !== undefined && len !== '0') || c.req.header('transfer-encoding') !== undefined;
     if (hasBody && !/^application\/json\s*(;|$)/i.test(c.req.header('content-type') ?? '')) {
       return c.json({ error: 'content type must be application/json' }, 415);
     }

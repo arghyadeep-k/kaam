@@ -145,6 +145,12 @@ export function createServer({
 
   const onError = (err: Error, c: Context) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status, err.headers);
+    const code = (err as { code?: string }).code;
+    if (code === 'ECONNRESET' || /aborted/i.test(err.message)) {
+      // A client that hung up mid-upload is routine, not a server fault: one line, no stack.
+      console.warn(`request aborted by the client: ${c.req.method} ${c.req.path}`);
+      return c.json({ error: 'request aborted' }, 400);
+    }
     console.error(err);
     return c.json({ error: 'internal server error' }, 500);
   };
@@ -426,7 +432,7 @@ export function createServer({
         })
       : raw;
     const userId = c.var.auth.user.id;
-    const store = accounts.stores.acquire(userId);
+    const store = accounts.acquireStore(userId);
     try {
       let router = crud.get(store);
       if (!router) {
@@ -437,7 +443,7 @@ export function createServer({
       }
       return await router.fetch(req);
     } finally {
-      accounts.stores.release(userId);
+      accounts.releaseStore(userId);
     }
   });
 

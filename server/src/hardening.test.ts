@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LIMITER_MAX_KEYS, RateLimiter } from './auth';
+import { HttpError } from './http';
 import { createHasher, limitHasher, type Hasher } from './passwords';
 import { json, makeServer, TEST_PARAMS, TEST_PASSWORD, type Requester } from './testkit';
 
@@ -307,6 +308,39 @@ describe('a request racing an account deletion cannot bring its files back', () 
     expect((await pending).status).toBe(401);
   });
 
+  for (const how of ['row deleted', 'account disabled'] as const) {
+    it(`CRUD: a slow create is refused when the account is gone meanwhile (${how}), nothing written`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'kaam-race-'));
+      dirs.push(dir);
+      const s = makeServer({}, undefined, { dir });
+      const victim = s.addUser('victim');
+      const slow = slowBody(JSON.stringify({ title: 'too late' }));
+      const pending = Promise.resolve(victim.app.request('/api/tasks', slow.init));
+      await new Promise((r) => setTimeout(r, 20));
+      if (how === 'row deleted') {
+        s.authDb.prepare('DELETE FROM users WHERE id = ?').run(victim.user.id);
+      } else {
+        s.authDb.prepare('UPDATE users SET disabled = 1 WHERE id = ?').run(victim.user.id);
+      }
+      slow.finish();
+      expect((await pending).status).toBe(401);
+      const tasks = victim.store.db.prepare('SELECT COUNT(*) n FROM tasks').get() as { n: number };
+      expect(tasks.n).toBe(0);
+    });
+  }
+
+  it('a cached store of an account deleted behind the server’s back is closed at the next check', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kaam-race-'));
+    dirs.push(dir);
+    const s = makeServer({}, undefined, { dir });
+    const victim = s.addUser('victim');
+    expect(s.stores.has(victim.user.id)).toBe(true);
+    s.authDb.prepare('DELETE FROM users WHERE id = ?').run(victim.user.id);
+    expect(() => s.accounts.withStore(victim.user.id, () => 1)).toThrow(/unauthorized/);
+    expect(s.stores.has(victim.user.id)).toBe(false);
+    expect(victim.store.db.open).toBe(false);
+  });
+
   it('an account deleted by ANOTHER process (the CLI) is refused at the next request', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kaam-race-'));
     dirs.push(dir);
@@ -319,5 +353,28 @@ describe('a request racing an account deletion cannot bring its files back', () 
     }
     expect((await victim.app.request('/api/sync', json({ ops: [] }))).status).toBe(401);
     expect(readdirSync(dir).filter((f) => f.startsWith(victim.user.id))).toEqual([]);
+  });
+});
+
+describe('rehash on login', () => {
+  it('still signs in when the hasher is overloaded for the rehash (the hash is upgraded later)', async () => {
+    const weak = createHasher(TEST_PARAMS);
+    const strong = createHasher({ ln: 11, r: 8, p: 1 });
+    let busy = true;
+    const hasher: Hasher = {
+      ...strong,
+      verify: (pw, h) => weak.verify(pw, h),
+      hash: async (pw) => {
+        if (busy) throw new HttpError(503, 'busy', { 'Retry-After': '2' });
+        return strong.hash(pw);
+      },
+    };
+    const s = makeServer({}, undefined, { hasher });
+    const before = s.user.pw_hash;
+    expect((await login(s.raw, 'tester', TEST_PASSWORD)).status).toBe(200);
+    expect(s.accounts.byId(s.user.id)?.pw_hash).toBe(before);
+    busy = false;
+    expect((await login(s.raw, 'tester', TEST_PASSWORD)).status).toBe(200);
+    expect(s.accounts.byId(s.user.id)?.pw_hash).not.toBe(before);
   });
 });

@@ -81,6 +81,7 @@ describe('bootstrap settings are checked only when they are used', () => {
     expect(r.err).toMatch(/KAAM_PASSWORD is not a valid admin password/);
     expect(r.err).toMatch(/12 or more/);
     expect(r.err).not.toMatch(/KAAM_ADMIN_PASSWORD is not/);
+    expect(readdirSync(dir)).toEqual([]); // no empty auth database left behind
   });
 
   it('names KAAM_ADMIN_PASSWORD when that is the one set', async () => {
@@ -126,6 +127,7 @@ describe('bootstrap settings are checked only when they are used', () => {
     const r = await start({ KAAM_PASSWORD: 'a long enough old password' }, dir);
     expect(r.code).toBeNull();
     expect(r.out).toMatch(/Moved the existing tasks into the account "admin"/);
+    expect(r.out).not.toMatch(/ignored/);
     expect(existsSync(join(dir, 'kaam.db.pre-accounts.bak'))).toBe(true);
     await stop(r);
     const later = await start({}, dir);

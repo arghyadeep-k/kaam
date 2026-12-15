@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { bootstrapAdmin, createServer } from './app';
+import { existsSync } from 'node:fs';
 import { migrateLegacyDb, openAuthDb } from './authdb';
 import { adminConfigProblem, loadConfig } from './config';
 import type { Db } from './db';
@@ -16,7 +17,14 @@ const admin =
     ? { username: config.adminUsername, password: config.adminPassword }
     : null;
 
+// A first start that cannot create its admin must not leave an empty auth database behind.
+if (adminProblem && !existsSync(config.dbPath)) {
+  console.error(`Kaam will not start: ${adminProblem}`);
+  process.exit(1);
+}
+
 let authDb: Db;
+let migrated = false;
 try {
   const m = await migrateLegacyDb(
     config.dbPath,
@@ -26,6 +34,7 @@ try {
     Date.now,
     adminProblem,
   );
+  migrated = m.migrated;
   if (m.migrated) {
     console.log(
       `Moved the existing tasks into the account "${admin?.username}". Backup: ${m.backupPath}`,
@@ -43,7 +52,7 @@ if (accounts.userCount() === 0 && adminProblem) {
   console.error(`Kaam will not start: ${adminProblem}`);
   process.exit(1);
 }
-if (accounts.userCount() > 0 && (config.adminUsername || config.adminPassword)) {
+if (!migrated && accounts.userCount() > 0 && (config.adminUsername || config.adminPassword)) {
   console.log(
     'Accounts already exist, so KAAM_ADMIN_USERNAME / KAAM_ADMIN_PASSWORD (and KAAM_PASSWORD) are ignored.',
   );

@@ -210,7 +210,11 @@ describe('cross-site requests', () => {
     );
     const form = (extra: Record<string, string> = {}): RequestInit => ({
       method: 'POST',
-      headers: { 'content-type': 'text/plain', ...extra },
+      headers: {
+        'content-type': 'text/plain',
+        'content-length': String(smuggled.length),
+        ...extra,
+      },
       body: smuggled,
     });
     const crossSite = { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' };
@@ -230,7 +234,11 @@ describe('cross-site requests', () => {
         // ...and so does the origin check, even if the type were JSON.
         const sneaky = await s.raw.request(path, {
           ...form({ ...crossSite }),
-          headers: { 'content-type': 'application/json', ...crossSite },
+          headers: {
+            'content-type': 'application/json',
+            'content-length': String(smuggled.length),
+            ...crossSite,
+          },
         });
         expect(sneaky.status, path).toBe(403);
         expect(sneaky.headers.get('set-cookie')).toBeNull();
@@ -249,7 +257,7 @@ describe('cross-site requests', () => {
       for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
         const res = await s.raw.request('/api/auth/login', {
           method: 'POST',
-          headers: { 'content-type': type },
+          headers: { 'content-type': type, 'content-length': '15' },
           body: 'username=tester',
         });
         expect(res.status, type).toBe(415);

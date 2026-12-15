@@ -44,6 +44,9 @@ export const LIMITER_MAX_KEYS = 10_000;
  * Trade-off for the README: the per-username key means anyone can lock a known username out of
  * logging in for 15 minutes by failing 10 times. That is accepted: the alternative is unlimited
  * password guessing against one account from many addresses.
+ * Likewise, correct logins that are IN FLIGHT at the same moment count toward the username window
+ * until each finishes (50 parallel correct logins give 10 x 200 and 40 x 429); sequential correct
+ * logins never accumulate.
  */
 export class RateLimiter {
   /** Insertion order is least-recently-touched first, so eviction is O(1). */
@@ -302,9 +305,28 @@ export class Accounts {
    * deleted cannot recreate its files.
    */
   withStore<T>(userId: string, fn: (store: Store) => T): T {
-    const u = this.byId(userId);
-    if (!u || u.disabled) throw new HttpError(401, 'unauthorized');
+    this.checkAccount(userId);
     return this.stores.use(userId, fn);
+  }
+
+  /** Borrow the user's store for async work (pair with releaseStore); same checks as withStore. */
+  acquireStore(userId: string): Store {
+    this.checkAccount(userId);
+    return this.stores.acquire(userId);
+  }
+
+  releaseStore(userId: string): void {
+    this.stores.release(userId);
+  }
+
+  private checkAccount(userId: string): void {
+    const u = this.byId(userId);
+    if (!u) {
+      // Deleted behind our back (the CLI): don't keep its database open on an unlinked file.
+      this.stores.forget(userId);
+      throw new HttpError(401, 'unauthorized');
+    }
+    if (u.disabled) throw new HttpError(401, 'unauthorized');
   }
 
   // ---------- login and sessions ----------
@@ -324,7 +346,15 @@ export class Accounts {
     // A disabled account answers exactly like a wrong password, so a correct password is not
     // confirmed to anyone who cannot see the account list (the CLI shows disabled state).
     if (!user || !ok || user.disabled) return null;
-    if (this.hasher.needsRehash(user.pw_hash)) await this.setPassword(user.id, password);
+    if (this.hasher.needsRehash(user.pw_hash)) {
+      try {
+        await this.setPassword(user.id, password);
+      } catch (e) {
+        // The password is already verified. If the hasher is overloaded (503), sign in now and
+        // upgrade the hash at a later login.
+        if (!(e instanceof HttpError && e.status === 503)) throw e;
+      }
+    }
     return { ...this.startSession(user.id, opts.remember, opts.label), user };
   }
 

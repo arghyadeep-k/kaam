@@ -165,6 +165,18 @@ export class UserStores {
     return result;
   }
 
+  /**
+   * Stop caching the user's store (the account is gone): closed at once, or when its last
+   * borrower is done. Never touches the files.
+   */
+  forget(userId: string): void {
+    const e = this.open.get(userId);
+    if (!e) return;
+    this.open.delete(userId);
+    this.retired.set(userId, e);
+    this.settle(e);
+  }
+
   /** The store without borrowing it (tests, CLI-style one-shot use). */
   get(userId: string): Store {
     return this.entry(userId).store;
