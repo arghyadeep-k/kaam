@@ -17,6 +17,8 @@ export function probeFailureCopy(reason: ProbeFailure, url: string | null): stri
       return `${url ? hostOf(url) : 'That address'} answered, but it is not a Kaam server.`;
     case 'incompatible':
       return `${url ? hostOf(url) : 'That server'} runs a version of Kaam this app can't talk to. Update the server or this app.`;
+    case 'origin-not-allowed':
+      return `${url ? hostOf(url) : 'That server'} doesn't allow sign-ins from ${location.origin}. Its admin can add it to KAAM_CORS_ORIGINS.`;
   }
 }
 

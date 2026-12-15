@@ -47,7 +47,9 @@ export type ProbeFailure =
   /** Something answered, but not a Kaam server. */
   | 'not-kaam'
   /** A Kaam server too new or too old for this client. */
-  | 'incompatible';
+  | 'incompatible'
+  /** The server is Kaam, but its KAAM_CORS_ORIGINS does not allow this app's origin. */
+  | 'origin-not-allowed';
 
 export type ServerProbe =
   | { ok: true; serverUrl: string; info: ServerInfo }
@@ -109,6 +111,10 @@ export function defaultServerUrl(): string {
 }
 
 /** Adds https:// when no scheme is given, lowercases the host, drops path/query/hash. Null if unusable. */
+/** Letters, digits, hyphens, dots (punycode included), IPv4, or a bracketed IPv6 address. */
+const HOST_RE =
+  /^(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)$/i;
+
 export function normalizeServerUrl(input: string): string | null {
   let text = input.trim();
   if (!text) return null;
@@ -120,7 +126,7 @@ export function normalizeServerUrl(input: string): string | null {
     return null;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  if (!url.hostname) return null;
+  if (!HOST_RE.test(url.hostname)) return null;
   return `${url.protocol}//${url.host}`;
 }
 
@@ -222,6 +228,21 @@ export async function probeServer(input: string): Promise<ServerProbe> {
       'incompatible',
       `${info.name} runs an older Kaam (${info.version}) than this app supports.`,
     );
+  }
+  if (serverUrl !== normalizeServerUrl(defaultServerUrl())) {
+    // server-info is CORS-open for pickers, so it proves nothing about sign-in. A CORS-restricted
+    // endpoint answers 401 (no token) when this app's origin is allowed; a network error when not.
+    try {
+      await fetch(`${serverUrl}/api/auth/me`, {
+        credentials: 'omit',
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      });
+    } catch {
+      return fail(
+        'origin-not-allowed',
+        `${info.name} doesn't allow sign-ins from ${location.origin}. Its admin can add it to KAAM_CORS_ORIGINS.`,
+      );
+    }
   }
   return { ok: true, serverUrl, info };
 }
@@ -355,7 +376,8 @@ async function reloadFromRegistry(): Promise<void> {
   }
   const changedSession =
     !stored || !next || stored.token !== next.token || stored.dbName !== next.dbName;
-  const valid = next ? (changedSession ? next.expiresAt > Date.now() : sessionValid) : true;
+  // Only a 401 ends a session: the stored expiresAt is the login-time value and the server slides it.
+  const valid = next ? (changedSession ? true : sessionValid) : true;
   applyStored(next, valid);
 }
 
@@ -391,7 +413,7 @@ export function markSessionInvalid(): void {
   rebuild();
 }
 
-function markSessionValid(): void {
+export function markSessionValid(): void {
   if (!stored || sessionValid) return;
   sessionValid = true;
   rebuild();
@@ -488,6 +510,19 @@ function toAuthError(e: unknown, ctx: Ctx, authed: boolean): AuthError {
 
 // ---------- sign in ----------
 
+let lockTail: Promise<unknown> = Promise.resolve();
+
+/** One sign-in at a time across tabs (Web Lock), and across calls in this tab. */
+function withAccountsLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = (): Promise<T> =>
+    typeof navigator !== 'undefined' && navigator.locks?.request
+      ? navigator.locks.request('kaam-accounts', fn)
+      : fn();
+  const p = lockTail.then(run, run);
+  lockTail = p.catch(() => undefined);
+  return p;
+}
+
 interface Session {
   token: string;
   user: AuthUser;
@@ -556,11 +591,12 @@ async function finishSignIn(serverUrl: string, s: Session, adopt: boolean): Prom
   return accountOf(entry);
 }
 
-async function revokeToken(serverUrl: string, token: string): Promise<void> {
+async function revokeToken(serverUrl: string, token: string): Promise<boolean> {
   try {
     await apiRequest({ baseUrl: serverUrl, token }, '/api/auth/logout', { method: 'POST' }, 5000);
-  } catch {
-    /* best effort */
+    return true;
+  } catch (e) {
+    return e instanceof UnauthorizedError; // already revoked counts
   }
 }
 
@@ -582,8 +618,13 @@ async function authenticate(
 }
 
 /** Creates the account, stores the token, opens this account's local data, and returns it. */
-export async function signUp(input: SignUpInput): Promise<Account> {
+export function signUp(input: SignUpInput): Promise<Account> {
+  return withAccountsLock(() => signUpLocked(input));
+}
+
+async function signUpLocked(input: SignUpInput): Promise<Account> {
   await accountReady();
+  await reloadFromRegistry(); // another tab may have signed in since we last looked
   const serverUrl = requireUrl(input.serverUrl);
   if (stored) checkNotSignedInElsewhere(serverUrl, null);
   const body: Record<string, unknown> = {
@@ -597,8 +638,13 @@ export async function signUp(input: SignUpInput): Promise<Account> {
 }
 
 /** Logs in, stores the token, opens this account's local data, and returns it. */
-export async function logIn(input: Credentials): Promise<Account> {
+export function logIn(input: Credentials): Promise<Account> {
+  return withAccountsLock(() => logInLocked(input));
+}
+
+async function logInLocked(input: Credentials): Promise<Account> {
   await accountReady();
+  await reloadFromRegistry();
   const serverUrl = requireUrl(input.serverUrl);
   checkNotSignedInElsewhere(serverUrl, input.username);
   const s = await authenticate(
@@ -611,14 +657,14 @@ export async function logIn(input: Credentials): Promise<Account> {
 }
 
 /** Signs the stored account in again with its password (the "Signed out" card's path). */
-export async function reLogin(password: string): Promise<void> {
+export async function reLogin(password: string, remember = true): Promise<void> {
   await accountReady();
   if (!stored) throw new AuthError('You are not signed in.', 401);
   await logIn({
     serverUrl: stored.serverUrl,
     username: stored.user.username,
     password,
-    remember: true,
+    remember,
   });
 }
 
@@ -691,10 +737,10 @@ async function clearAccount(): Promise<void> {
  * local database and token. With `discardUnsynced: false` it rejects with AuthError status 409
  * if changes are still unsynced after the sync attempt.
  */
-export async function logOut(opts: { discardUnsynced: boolean }): Promise<void> {
+export async function logOut(opts: { discardUnsynced: boolean }): Promise<{ revoked: boolean }> {
   await accountReady();
   const acct = stored;
-  if (!acct) return;
+  if (!acct) return { revoked: true };
   const engine = getEngine();
   if (engine && sessionValid) await engine.syncNow();
   const left = await unsyncedChanges();
@@ -705,8 +751,9 @@ export async function logOut(opts: { discardUnsynced: boolean }): Promise<void> 
       null,
     );
   }
-  if (sessionValid) await revokeToken(acct.serverUrl, acct.token);
+  const revoked = sessionValid ? await revokeToken(acct.serverUrl, acct.token) : false;
   await clearAccount();
+  return { revoked };
 }
 
 export async function changePassword(current: string, next: string): Promise<void> {

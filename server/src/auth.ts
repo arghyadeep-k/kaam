@@ -185,7 +185,7 @@ export class Accounts {
     admin?: boolean;
     seed?: boolean;
   }): Promise<UserRow> {
-    if (this.byUsername(a.username)) throw new HttpError(409, 'that username is taken');
+    if (this.byUsername(a.username)) throw new HttpError(409, 'That username is taken');
     const pwHash = await this.hasher.hash(a.password);
     const id = ulid(this.now());
     const store = this.stores.create(id, a.seed ?? this.seed);
@@ -204,7 +204,7 @@ export class Accounts {
       this.stores.remove(id);
       // Lost a race with another sign-up for the same name.
       if (e instanceof Error && /UNIQUE/.test(e.message)) {
-        throw new HttpError(409, 'that username is taken');
+        throw new HttpError(409, 'That username is taken');
       }
       throw e;
     }

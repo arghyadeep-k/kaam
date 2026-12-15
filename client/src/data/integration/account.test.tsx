@@ -14,6 +14,7 @@ import {
   logIn,
   logOut,
   markSessionInvalid,
+  markSessionValid,
   normalizeServerUrl,
   probeServer,
   recentServers,
@@ -56,7 +57,15 @@ function route(map: Servers): void {
     const target = servers[url.origin];
     if (!target || target === 'down') throw new TypeError('Failed to fetch');
     if (target === 'html') return new Response('<html>hello</html>', { status: 200 });
-    return target.raw.request(url.pathname + url.search, init);
+    // Like a browser: a cross-origin response without a matching Access-Control-Allow-Origin is a
+    // network error to the page.
+    const cross = url.origin !== location.origin;
+    const headers = new Headers(init?.headers);
+    if (cross) headers.set('origin', location.origin);
+    const res = await target.raw.request(url.pathname + url.search, { ...init, headers });
+    const allow = res.headers.get('access-control-allow-origin');
+    if (cross && allow !== location.origin && allow !== '*') throw new TypeError('Failed to fetch');
+    return res;
   });
 }
 
@@ -85,7 +94,7 @@ async function rawLogin(s: TestServer, label: string): Promise<string> {
   return ((await res.json()) as { token: string }).token;
 }
 
-const server = () => makeServer({ signups: 'open' }, () => new Date());
+const server = () => makeServer({ signups: 'open', corsOrigins: [SELF] }, () => new Date());
 const creds = (serverUrl: string, over = {}) => ({
   serverUrl,
   username: 'tester',
@@ -120,6 +129,9 @@ describe('server addresses', () => {
     expect(normalizeServerUrl('https://kaam.example.com:443')).toBe('https://kaam.example.com');
     expect(normalizeServerUrl('localhost:8787')).toBe('https://localhost:8787');
     expect(normalizeServerUrl('HTTP://Host.Lan')).toBe('http://host.lan');
+    expect(normalizeServerUrl('http://[::1]:8787')).toBe('http://[::1]:8787');
+    expect(normalizeServerUrl('http://10.0.0.5:8787')).toBe('http://10.0.0.5:8787');
+    expect(normalizeServerUrl('bücher.example')).toBe('https://xn--bcher-kva.example');
     for (const bad of [
       '',
       '   ',
@@ -127,6 +139,10 @@ describe('server addresses', () => {
       'http://',
       'not a url',
       'javascript:alert(1)',
+      'not%20a%20url',
+      'my_host.example',
+      'exa mple.com',
+      'http://a b.example',
     ]) {
       expect(normalizeServerUrl(bad), bad).toBeNull();
     }
@@ -242,6 +258,30 @@ describe('probeServer', () => {
   });
 });
 
+describe('probeServer and CORS', () => {
+  it('flags a Kaam server that does not allow this app origin', async () => {
+    const allowed = server();
+    const refused = makeServer(
+      { signups: 'open', corsOrigins: ['https://elsewhere.example'] },
+      () => new Date(),
+    );
+    route({ [HOME]: allowed, [OTHER]: refused });
+    expect(await probeServer(HOME)).toMatchObject({ ok: true });
+    const p = await probeServer(OTHER);
+    expect(p).toMatchObject({ ok: false, reason: 'origin-not-allowed', serverUrl: OTHER });
+    if (!p.ok) {
+      expect(p.message).toContain(`doesn't allow sign-ins from ${location.origin}`);
+      expect(p.message).toContain('KAAM_CORS_ORIGINS');
+    }
+  });
+
+  it('does not run the origin check for the server that served the app', async () => {
+    const own = makeServer({ signups: 'open' }, () => new Date()); // no CORS list needed same-origin
+    route({ [SELF]: own });
+    expect(await probeServer(SELF)).toMatchObject({ ok: true });
+  });
+});
+
 describe('signUp and logIn', () => {
   it('logs in, stores the account in the registry and remembers the server', async () => {
     const s = server();
@@ -339,7 +379,7 @@ describe('signUp and logIn', () => {
     expect(await fail(logIn(creds('http://down.test')))).toMatchObject({ status: 0, field: null });
     expect(await fail(logIn(creds('  ')))).toMatchObject({ status: 400 });
 
-    route({ [HOME]: makeServer({ signups: 'closed' }, () => new Date()) });
+    route({ [HOME]: makeServer({ signups: 'closed', corsOrigins: [SELF] }, () => new Date()) });
     expect(
       await fail(
         signUp({
@@ -407,18 +447,37 @@ describe('signUp and logIn', () => {
     });
   });
 
-  it('is signed-out when the registry is empty, and an expired token loads as an invalid session', async () => {
+  it('is signed-out when the registry is empty', async () => {
     const { result } = renderHook(() => useAccount());
     await waitFor(() => expect(result.current.status).toBe('signed-out'));
+  });
+
+  it('a stale stored expiresAt does not end the session: only a 401 does, and a sync confirms it', async () => {
     const s = server();
     route({ [HOME]: s });
-    await logIn(creds(HOME));
+    const a = await logIn(creds(HOME));
     const stored = (await readRegistry())!;
     await writeRegistry({ ...stored, expiresAt: Date.now() - 1000 });
     resetAccountStateForTests();
     await accountReady();
-    const again = renderHook(() => useAccount());
-    expect(again.result.current).toMatchObject({ status: 'signed-in', sessionValid: false });
+    expect((await accountReady()) as unknown).toMatchObject({
+      status: 'signed-in',
+      sessionValid: true,
+    });
+    const store = await DataStore.open({
+      dbName: accountDbName(HOME, a.user.id),
+      channel: null,
+      strictValidation: true,
+    });
+    setStore(store);
+    markSessionInvalid();
+    const engine = new SyncEngine(store, createApi({ baseUrl: HOME }), fakeEnv(), {
+      userId: a.user.id,
+      onAuthorized: markSessionValid,
+    });
+    await engine.syncNow();
+    expect(await accountReady()).toMatchObject({ sessionValid: true });
+    store.close();
   });
 });
 
@@ -617,6 +676,58 @@ describe('logOut', () => {
       sessionValid: true,
     });
     tab.close();
+  });
+});
+
+describe('logOut result and sign-in races', () => {
+  it('reports whether the token was revoked on the server', async () => {
+    const s = server();
+    route({ [HOME]: s });
+    await logIn(creds(HOME));
+    expect(await logOut({ discardUnsynced: true })).toEqual({ revoked: true });
+    await logIn(creds(HOME));
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    expect(await logOut({ discardUnsynced: true })).toEqual({ revoked: false });
+    expect(await readRegistry()).toBeNull();
+  });
+
+  it('a sign-in that another tab completed meanwhile is seen, not overwritten', async () => {
+    const s = server();
+    s.addUser('other', { password: 'other other other' });
+    route({ [HOME]: s });
+    await accountReady(); // this tab believes nobody is signed in
+    // "Another tab" signs in as tester: registry written, no message to this tab.
+    const other = await rawLogin(s, 'Tab 2');
+    await writeRegistry({
+      v: 1,
+      serverUrl: HOME,
+      serverName: 'test-server',
+      user: s.user as never,
+      token: other,
+      expiresAt: Date.now() + 1e6,
+      dbName: accountDbName(HOME, s.user.id),
+    });
+    const e = (await logIn(creds(HOME, { username: 'other', password: 'other other other' })).catch(
+      (x: unknown) => x,
+    )) as AuthError;
+    expect(e).toMatchObject({ status: 409 });
+    expect((await readRegistry())?.token).toBe(other);
+    expect(await accountReady()).toMatchObject({ status: 'signed-in' });
+  });
+
+  it('serialises two simultaneous sign-ins in one tab', async () => {
+    const s = server();
+    s.addUser('other', { password: 'other other other' });
+    route({ [HOME]: s });
+    const results = await Promise.allSettled([
+      logIn(creds(HOME)),
+      logIn(creds(HOME, { username: 'other', password: 'other other other' })),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const names = (await dbNames()).filter((n) => n.startsWith('kaam:'));
+    expect(names.length).toBeLessThanOrEqual(1);
   });
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { markSessionInvalid, reLogin, useAccountIf } from './account';
+import { markSessionInvalid, markSessionValid, reLogin, useAccountIf } from './account';
 import { createApi } from './api';
 import { DataContext, type DataContextValue } from './context';
 import { setEngine, setStore } from './instance';
@@ -87,6 +87,7 @@ export function DataProvider({
           {
             userId: signedIn.user.id,
             onUnauthorized: markSessionInvalid,
+            onAuthorized: markSessionValid,
             reauth: reLogin,
           },
         );
