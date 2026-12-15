@@ -1,6 +1,6 @@
 import { memo, useRef, useState } from 'react';
 import { formatTime, phoneMeta, type ISODate, type TaskView } from '@kaam/shared';
-import { Checkbox, TagPill, cx } from '../../components';
+import { Checkbox, TagPill, cx, useLeaveAnimation } from '../../components';
 import { useTaskActions } from '../../app/useTaskActions';
 import { useLingerPhase } from '../../data';
 import { usePhoneActions } from './PhoneFrame';
@@ -41,6 +41,8 @@ export const TaskRow = memo(function TaskRow({
   const actions = useTaskActions();
   const phase = useLingerPhase(task.id);
   const leaving = !!fades && phase === 'leaving';
+  const rowRef = useRef<HTMLDivElement>(null);
+  useLeaveAnimation(rowRef, leaving);
   const { openTask } = usePhoneActions();
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -80,6 +82,8 @@ export const TaskRow = memo(function TaskRow({
 
   return (
     <div
+      ref={rowRef}
+      data-task-id={task.id}
       className={cx(
         styles.row,
         styles[variant],

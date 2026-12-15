@@ -72,23 +72,8 @@
 .leaving {
   overflow: hidden;
   pointer-events: none;
-  animation: leave 200ms ease-in forwards;
-}
-@keyframes leave {
-  from {
-    opacity: 1;
-    max-height: 52px;
-  }
-  to {
-    opacity: 0;
-    max-height: 0;
-    min-height: 0;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .leaving {
-    animation: none;
-  }
   .flash {
     animation: none;
     background: var(--sel);

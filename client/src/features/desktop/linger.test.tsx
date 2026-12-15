@@ -1,7 +1,7 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createTask, setDone } from '../../data';
+import { createTask, setDone, useLingerIds } from '../../data';
 import { TasksPage } from './TasksPage';
 import { renderDesktop } from './testUtils';
 
@@ -26,6 +26,15 @@ async function setup(url = '/tasks') {
 }
 const row = (title: string) => screen.queryByRole('button', { name: title });
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+const rowEl = (id: string) => document.querySelector<HTMLElement>(`[data-task-id="${id}"]`);
+/** Watches for `ms`: the row must stay listed and never get the leaving class. */
+async function neverLeaves(id: string, ms: number) {
+  for (let t = 0; t < ms; t += 100) {
+    await wait(100);
+    expect(rowEl(id)).not.toBeNull();
+    expect(rowEl(id)?.className).not.toMatch(/leaving/);
+  }
+}
 
 describe('completing a task with "Show completed" off', () => {
   it('lingers struck through with a toast, then goes after about two seconds', async () => {
@@ -54,17 +63,21 @@ describe('completing a task with "Show completed" off', () => {
       () => expect(store.getDataset().tasks.find((t) => t.id === ids[1])?.done).toBe(false),
       { timeout: 3000 },
     );
-    await wait(2600);
+    const lingering = renderHook(() => useLingerIds());
+    expect(lingering.result.current.has(ids[1] as string)).toBe(false); // Undo cancelled it
+    await neverLeaves(ids[1] as string, 2600);
     expect(screen.getByRole('checkbox', { name: 'Mark done: Finish me' })).not.toBeChecked();
   });
 
   it('un-checking a lingering task cancels the linger', async () => {
     const user = userEvent.setup();
-    await setup();
+    const { ids } = await setup();
     await screen.findByRole('button', { name: 'Finish me' });
     await user.click(screen.getByRole('checkbox', { name: 'Mark done: Finish me' }));
     await user.click(await screen.findByRole('checkbox', { name: 'Mark not done: Finish me' }));
-    await wait(2600);
+    const lingering = renderHook(() => useLingerIds());
+    expect(lingering.result.current.has(ids[1] as string)).toBe(false); // un-check cancelled it
+    await neverLeaves(ids[1] as string, 2600);
     expect(screen.getByRole('checkbox', { name: 'Mark done: Finish me' })).toBeInTheDocument();
   });
 
@@ -87,6 +100,31 @@ describe('completing a task with "Show completed" off', () => {
       await screen.findByRole('checkbox', { name: 'Mark not done: Finish me' }),
     ).toBeInTheDocument();
     expect(row('Finish me')?.className).toMatch(/done/);
+  });
+
+  it('the selected row never fades while selected: x completes it and it stays put', async () => {
+    const user = userEvent.setup();
+    const { ids, router } = await setup();
+    await user.click(await screen.findByRole('button', { name: 'Finish me' }));
+    await waitFor(() => expect(router.state.location.search).toContain(`sel=${ids[1]}`));
+    await user.keyboard('x');
+    await screen.findByRole('checkbox', { name: 'Mark not done: Finish me' });
+    await neverLeaves(ids[1] as string, 2600);
+    await act(async () => {
+      await router.navigate('/tasks');
+    });
+    await waitFor(() => expect(row('Finish me')).not.toBeInTheDocument());
+  });
+
+  it('focus moves to the next row when the focused row leaves after its linger', async () => {
+    const user = userEvent.setup();
+    const { ids } = await setup();
+    await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Keep me' }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('checkbox', { name: 'Mark not done: Keep me' }),
+    );
+    await waitFor(() => expect(row('Keep me')).not.toBeInTheDocument(), { timeout: 4000 });
+    await waitFor(() => expect(document.activeElement?.id).toBe(`task-title-${ids[1]}`));
   });
 
   it('the selected task stays listed while it is selected, and hides once it is not', async () => {

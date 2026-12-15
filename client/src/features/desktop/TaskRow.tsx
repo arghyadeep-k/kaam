@@ -1,6 +1,6 @@
-import { memo, type KeyboardEvent } from 'react';
+import { memo, useRef, type KeyboardEvent } from 'react';
 import { dueLabel, type ID, type ISODate, type TaskView } from '@kaam/shared';
-import { Checkbox, TagPill, cx } from '../../components';
+import { Checkbox, TagPill, cx, useLeaveAnimation } from '../../components';
 import { useLingerPhase } from '../../data';
 import styles from './TaskRow.module.css';
 
@@ -90,10 +90,13 @@ function TaskRowImpl({
   const isToday = task.dueDate === today && !task.done;
   const phase = useLingerPhase(task.id);
   const leaving = !!fades && phase === 'leaving';
+  const rowRef = useRef<HTMLDivElement>(null);
+  useLeaveAnimation(rowRef, leaving);
   return (
     // The row handles keys for the controls inside it; the controls themselves are real buttons.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
+      ref={rowRef}
       role="listitem"
       aria-posinset={pos}
       aria-setsize={size}

@@ -128,6 +128,26 @@ function TasksInner() {
     requestAnimationFrame(tick);
   }, []);
 
+  // A row that had focus and then leaves the list (a completed task after its linger) must not
+  // drop focus to <body>: it goes to the next row, else the previous one, else quick add.
+  const prevIds = useRef<ID[]>([]);
+  useEffect(() => {
+    const ids = views.map((v) => v.task.id);
+    const prev = prevIds.current;
+    prevIds.current = ids;
+    if (!activeId || ids.includes(activeId) || !prev.includes(activeId)) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const i = prev.indexOf(activeId);
+    const next =
+      prev.slice(i + 1).find((x) => ids.includes(x)) ??
+      prev
+        .slice(0, i)
+        .reverse()
+        .find((x) => ids.includes(x));
+    if (next) focusRow(next);
+    else quickRef.current?.focus();
+  }, [views, activeId, focusRow]);
+
   const rowActions = useMemo<RowActions>(
     () => ({
       select: (id) => {
@@ -256,7 +276,7 @@ function TasksInner() {
         pos={info.pos}
         size={info.size}
         actions={rowActions}
-        fades={!filter.showDone}
+        fades={!filter.showDone && v.task.id !== sel}
       />
     ),
     [today, sel, flashId, tabId, rowActions, filter.showDone],

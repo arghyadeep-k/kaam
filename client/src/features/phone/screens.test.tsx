@@ -1,8 +1,8 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { addDays, todayISO } from '@kaam/shared';
-import { createList, createTask, saveSmartList, setDone } from '../../data';
+import { createList, createTask, saveSmartList, setDone, useLingerIds } from '../../data';
 import { DEFAULT_FILTER } from '@kaam/shared';
 import { CalendarScreen } from './CalendarScreen';
 import { ListsScreen } from './ListsScreen';
@@ -93,8 +93,29 @@ describe('TodayScreen', () => {
       () => expect(store.getDataset().tasks.find((t) => t.title === 'Do now')?.done).toBe(false),
       { timeout: 3000 },
     );
-    await new Promise((r) => setTimeout(r, 2600));
+    const lingering = renderHook(() => useLingerIds());
+    expect(lingering.result.current.size).toBe(0); // Undo cancelled it
+    for (let t = 0; t < 2600; t += 100) {
+      await new Promise((r) => setTimeout(r, 100));
+      const rows = document.querySelectorAll('[data-task-id]');
+      expect(rows.length).toBeGreaterThan(0);
+      for (const r of rows) expect(r.className).not.toMatch(/leaving/);
+    }
     expect(screen.getByRole('checkbox', { name: 'Mark done: Do now' })).not.toBeChecked();
+  });
+
+  it('focus moves to the next row when the focused row leaves after its linger', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<TodayScreen />, '/today', seed);
+    await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Late one' }));
+    await waitFor(() => expect(screen.queryByText('Late one')).not.toBeInTheDocument(), {
+      timeout: 4000,
+    });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('checkbox', { name: 'Mark done: Do now' }),
+      ),
+    );
   });
 
   it('a task completed elsewhere hides at once; with Show completed on it stays struck through', async () => {

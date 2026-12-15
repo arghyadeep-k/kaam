@@ -18,6 +18,7 @@ export { TextInput, type TextInputProps } from './TextInput';
 export { SyncDot, type SyncDotProps } from './SyncDot';
 export { VisuallyHidden, type VisuallyHiddenProps } from './VisuallyHidden';
 export { cx } from './cx';
+export { useLeaveAnimation } from './useLeaveAnimation';
 export {
   Modal,
   Sheet,

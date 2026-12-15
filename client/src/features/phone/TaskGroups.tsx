@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import type { Bucket, ISODate, TaskView } from '@kaam/shared';
 import { VirtualGroups, type RowInfo } from '../../components';
 import { TaskRow } from './TaskRow';
@@ -27,18 +27,54 @@ export function TaskGroups({
     ),
     [today, fades],
   );
+  // A focused row that leaves (a completed task after its linger) hands focus to the next row's
+  // checkbox, else the previous one, so keyboard and switch users do not land on <body>.
+  const focused = useRef<string | null>(null);
+  const prevIds = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = buckets.flatMap((b) => b.items.map((v) => v.task.id));
+    const prev = prevIds.current;
+    prevIds.current = ids;
+    const id = focused.current;
+    if (!id || ids.includes(id) || !prev.includes(id)) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const i = prev.indexOf(id);
+    const next =
+      prev.slice(i + 1).find((x) => ids.includes(x)) ??
+      prev
+        .slice(0, i)
+        .reverse()
+        .find((x) => ids.includes(x));
+    if (!next) return;
+    let tries = 0;
+    const tick = () => {
+      const el = document.querySelector<HTMLElement>(`[data-task-id="${next}"] [role="checkbox"]`);
+      if (el) el.focus();
+      else if (++tries < 30) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, [buckets]);
   if (buckets.length === 0) return null;
   return (
-    <VirtualGroups
-      groups={buckets}
-      itemKey={taskKey}
-      renderItem={renderItem}
-      scroller={scroller}
-      headerVariant="phone"
-      radius={14}
-      groupGap={20}
-      estimateRow={66}
-      estimateHeader={36}
-    />
+    // display: contents keeps the wrapper out of the layout; it only watches which row has focus.
+    <div
+      style={{ display: 'contents' }}
+      onFocusCapture={(e) => {
+        focused.current =
+          (e.target as HTMLElement).closest<HTMLElement>('[data-task-id]')?.dataset.taskId ?? null;
+      }}
+    >
+      <VirtualGroups
+        groups={buckets}
+        itemKey={taskKey}
+        renderItem={renderItem}
+        scroller={scroller}
+        headerVariant="phone"
+        radius={14}
+        groupGap={20}
+        estimateRow={66}
+        estimateHeader={36}
+      />
+    </div>
   );
 }
