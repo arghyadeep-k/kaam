@@ -2,6 +2,7 @@ import {
   ENTITY_NAMES,
   INBOX_LIST_ID,
   nextOccurrenceOps,
+  nextTagSort,
   successorId,
   validateOp,
   type Subtask,
@@ -590,5 +591,67 @@ describe('the Inbox over sync', () => {
     expect(s.store.get('list', INBOX_LIST_ID)?.row.deleted).toBe(false);
     const t = await s.app.request('/api/tasks', json({ title: 'x' }));
     expect(((await t.json()) as { listId: string }).listId).toBe(INBOX_LIST_ID);
+  });
+});
+
+describe('tag order for old data and old clients', () => {
+  const insertLegacyTag = (
+    db: ReturnType<typeof openDb>,
+    id: string,
+    name: string,
+    sort?: number,
+  ) =>
+    db.prepare('INSERT INTO tags (id, data, clock, deleted, seq) VALUES (?, ?, ?, 0, 1)').run(
+      id,
+      JSON.stringify({
+        id,
+        name,
+        color: '#2F4FD8',
+        updatedAt: '0',
+        deleted: false,
+        ...(sort === undefined ? {} : { sort }),
+      }),
+      '{}',
+    );
+
+  it('accepts a tag create without sort and puts it after the sorted tags', async () => {
+    const s = makeServer({ seed: true });
+    const dev = new Device('olddev01').at(T0);
+    const res = await push(s.app, [
+      dev.op('tag', 'legacy1', 'create', { name: 'legacy', color: '#2F4FD8' }),
+    ]);
+    expect(res.rejected).toEqual([]);
+    const tag = (await pull(s.app)).changes.tag.find((t) => t.id === 'legacy1');
+    expect(tag?.sort).toBe(6); // the design's six tags are 0..5
+  });
+
+  it('nextTagSort counts tags without a sort as occupying the places after the sorted ones', () => {
+    expect(nextTagSort([{ sort: 3 }, {}, {}])).toBe(3 + 1 + 2);
+    expect(nextTagSort([{}, {}])).toBe(2);
+    expect(nextTagSort([])).toBe(0);
+  });
+
+  it('startup gives legacy tags a sort after the sorted ones, in name order, and syncs it', async () => {
+    const db = openDb(':memory:');
+    insertLegacyTag(db, 'L1', 'zeta');
+    insertLegacyTag(db, 'L2', 'alpha');
+    insertLegacyTag(db, 'S1', 'sorted', 3);
+    const server = createServer({ db, config: testConfig(), now: FIXED_NOW });
+    const seqBefore = server.store.seq;
+    const tags = (await pull(server.app)).changes.tag;
+    const order = [...tags].sort((a, b) => a.sort - b.sort).map((t) => `${t.sort}:${t.name}`);
+    expect(order).toEqual(['3:sorted', '4:alpha', '5:zeta']);
+    // clients get it through the normal pull (rows changed after seq 1)
+    expect((await pull(server.app, 1)).changes.tag.map((t) => t.name).sort()).toEqual([
+      'alpha',
+      'zeta',
+    ]);
+    // a second start changes nothing
+    expect(server.store.migrateTagSort()).toBe(0);
+    expect(server.store.seq).toBe(seqBefore);
+    // and the next new tag comes after all of them
+    const dev = new Device('olddev02').at(T0);
+    await push(server.app, [dev.op('tag', 'N1', 'create', { name: 'newer', color: '#2F4FD8' })]);
+    expect((await pull(server.app)).changes.tag.find((t) => t.id === 'N1')?.sort).toBe(6);
   });
 });

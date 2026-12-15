@@ -52,6 +52,7 @@ export function createServer({ db, config, now = () => new Date() }: AppOptions)
   const store = new Store(db, now);
   if (config.seed) seedIfEmpty(store);
   store.ensureInbox();
+  store.migrateTagSort();
   store.prune();
 
   const sessions = config.password

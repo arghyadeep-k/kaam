@@ -11,6 +11,8 @@ export interface RowActions {
   move: (id: ID, delta: 1 | -1) => void;
   remove: (id: ID, title: string) => void;
   clear: () => void;
+  /** Home / End: select the first or last task. */
+  jump: (to: 'first' | 'last') => void;
   /** The row (or something in it) took focus: it becomes the list's Tab stop. */
   activate: (id: ID) => void;
 }
@@ -50,6 +52,14 @@ export function rowKeyDown(e: KeyboardEvent<HTMLElement>, view: TaskView, action
       e.preventDefault();
       actions.select(task.id);
       actions.toggle(task.id, !task.done);
+      break;
+    case 'Home':
+      e.preventDefault();
+      actions.jump('first');
+      break;
+    case 'End':
+      e.preventDefault();
+      actions.jump('last');
       break;
     case 'Delete':
     case 'Backspace':

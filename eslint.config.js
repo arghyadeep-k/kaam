@@ -58,6 +58,29 @@ export default tseslint.config(
     },
   },
   {
+    files: ['client/src/data/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/features/**',
+                '**/app/**',
+                '../features',
+                '../app',
+                '../../features',
+                '../../app',
+              ],
+              message: 'data/ must not import from features/ or app/.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['client/src/features/desktop/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [

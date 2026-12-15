@@ -81,10 +81,30 @@ function TasksInner() {
   useEffect(() => () => clearTimeout(flashTimer.current), []);
 
   // Latest values for callbacks that must stay referentially stable.
-  const live = useRef({ ids: [] as ID[], sel });
-  useEffect(() => {
-    live.current = { ids: views.map((v) => v.task.id), sel };
+  const live = useRef({
+    ids: [] as ID[],
+    sel,
+    groups: [] as { key: string; label: string; ids: ID[] }[],
   });
+  useEffect(() => {
+    live.current = {
+      ids: views.map((v) => v.task.id),
+      sel,
+      groups: groups.map((g) => ({
+        key: g.key,
+        label: g.label,
+        ids: g.items.map((v) => v.task.id),
+      })),
+    };
+  });
+  // Where the last j/k/arrow/Home/End put the selection. The URL (and so `sel`) catches up a render
+  // or two later; fast key presses must build on this, not on the stale value.
+  const cursor = useRef<{ id: ID | null; at: number }>({ id: null, at: 0 });
+  const moveCursor = useCallback((id: ID) => {
+    cursor.current = { id, at: performance.now() };
+  }, []);
+  const currentSel = () =>
+    performance.now() - cursor.current.at < 500 ? cursor.current.id : live.current.sel;
 
   const { setSel } = url;
   const list = useRef<VirtualGroupsHandle>(null);
@@ -110,13 +130,26 @@ function TasksInner() {
 
   const rowActions = useMemo<RowActions>(
     () => ({
-      select: (id) => setSel(id),
+      select: (id) => {
+        moveCursor(id);
+        setSel(id);
+      },
       toggle: (id, done) => taskActions.toggle(id, done),
       move: (id, delta) => {
         const { ids } = live.current;
-        const i = ids.indexOf(id);
-        const next = ids[i + delta];
+        const i = ids.indexOf(currentSel() ?? id);
+        const next = ids[(i === -1 ? ids.indexOf(id) : i) + delta];
         if (next) {
+          moveCursor(next);
+          setSel(next);
+          focusRow(next);
+        }
+      },
+      jump: (to) => {
+        const { ids } = live.current;
+        const next = to === 'first' ? ids[0] : ids[ids.length - 1];
+        if (next) {
+          moveCursor(next);
           setSel(next);
           focusRow(next);
         }
@@ -129,15 +162,17 @@ function TasksInner() {
       clear: () => setSel(null),
       activate: setActiveId,
     }),
-    [setSel, taskActions, focusRow],
+    [setSel, taskActions, focusRow, moveCursor],
   );
 
   const step = (delta: 1 | -1) => {
-    const { ids, sel: cur } = live.current;
+    const { ids } = live.current;
     if (ids.length === 0) return;
+    const cur = currentSel();
     const i = cur ? ids.indexOf(cur) : -1;
     const next = i === -1 ? (delta === 1 ? ids[0] : ids[ids.length - 1]) : ids[i + delta];
     if (next) {
+      moveCursor(next);
       setSel(next);
       focusRow(next);
     }
@@ -150,7 +185,10 @@ function TasksInner() {
   useShortcut('next', () => step(1));
   useShortcut('prev', () => step(-1));
   useShortcut('toggle', () => {
-    if (selView) taskActions.toggle(selView.task.id, !selView.task.done);
+    // The task the last key press selected, even if the URL has not caught up yet.
+    const id = currentSel();
+    const v = id ? views.find((x) => x.task.id === id) : undefined;
+    if (v) taskActions.toggle(v.task.id, !v.task.done);
   });
   useShortcut('escape', () => {
     if (sel) setSel(null);
@@ -161,9 +199,29 @@ function TasksInner() {
     clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlashId(null), 1800);
     requestAnimationFrame(() => {
-      // A new row is in the list unless the filter hides it.
-      if (live.current.ids.includes(id)) list.current?.scrollToKey(id);
-      else showToast({ message: 'Task added' });
+      // The page does not scroll: the quick-add field stays where the user is typing. A row that
+      // is on screen just flashes; one that is not gets a toast that takes you to it.
+      const row = document.querySelector<HTMLElement>(`[data-task-id="${id}"]`);
+      if (row) {
+        const r = row.getBoundingClientRect();
+        if (r.top >= 0 && r.bottom <= window.innerHeight) return;
+      }
+      const group = live.current.groups.find((g) => g.ids.includes(id));
+      showToast({
+        message: group ? `Added to ${group.label}` : 'Task added',
+        ...(group
+          ? {
+              action: {
+                label: 'Show',
+                onClick: () => {
+                  moveCursor(id);
+                  setSel(id);
+                  focusRow(id);
+                },
+              },
+            }
+          : {}),
+      });
     });
   };
 

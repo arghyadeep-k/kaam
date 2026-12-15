@@ -44,6 +44,7 @@ const actions = (): RowActions => ({
   remove: vi.fn(),
   clear: vi.fn(),
   activate: vi.fn(),
+  jump: vi.fn(),
 });
 
 describe('TaskRow', () => {
@@ -122,6 +123,10 @@ describe('TaskRow', () => {
     expect(a.move).toHaveBeenLastCalledWith('T1', 1);
     await user.keyboard('{ArrowUp}');
     expect(a.move).toHaveBeenLastCalledWith('T1', -1);
+    await user.keyboard('{Home}');
+    expect(a.jump).toHaveBeenLastCalledWith('first');
+    await user.keyboard('{End}');
+    expect(a.jump).toHaveBeenLastCalledWith('last');
     await user.keyboard('{Delete}');
     expect(a.remove).toHaveBeenCalledWith('T1', 'Pay electric bill');
     await user.keyboard('{Escape}');

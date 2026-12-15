@@ -322,3 +322,105 @@ test('the sidebar Today link carries no tags after Clear', async ({ device }) =>
   await today.click();
   await expect(page).not.toHaveURL(/tags=/);
 });
+
+test('quick-add of a row below the fold: no scroll, a toast offers Show', async ({ device }) => {
+  const { page } = await device();
+  await openApp(page, '/tasks');
+  const input = page.getByRole('textbox', { name: 'Quick add a task' });
+  await input.fill('Zzz far away row');
+  await input.press('Enter');
+  const toast = page.getByRole('status').filter({ hasText: 'Added to No date' });
+  await expect(toast).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await expect(input).toBeInViewport();
+  await toast.getByRole('button', { name: 'Show' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Zzz far away row', exact: true }),
+  ).toBeInViewport();
+  await expect(page).toHaveURL(/sel=/);
+});
+
+test('ten fast j presses move ten rows, and End goes to the last task', async ({ device }) => {
+  const { page } = await device();
+  await openApp(page, '/tasks');
+  await page.locator('main h1').click();
+  for (let i = 0; i < 10; i++) await page.keyboard.press('j');
+  const ids = await page.evaluate(() =>
+    [...document.querySelectorAll('[role="listitem"]')].map((e) => e.getAttribute('data-task-id')),
+  );
+  await expect.poll(() => new URL(page.url()).searchParams.get('sel')).toBe(ids[9] ?? null);
+  await page.locator('button[id^="task-title-"]:focus').press('End');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBeTruthy();
+  const last = page.locator('[role="listitem"]').last();
+  await expect(last).toBeInViewport();
+});
+
+test('Escape in a popover inside the drawer closes only the popover', async ({ device }) => {
+  const { page } = await device();
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await openApp(page, '/tasks');
+  await page.getByRole('button', { name: 'Pay electric bill', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Task details' })
+    .getByRole('button', { name: /^Due:/ })
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Due date' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Due date' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Task details' })).toBeVisible();
+  await expect(page).toHaveURL(/sel=/);
+});
+
+test('details rows match the artboard rhythm: 29px rows, 40px subtask pitch, List opens a popover', async ({
+  device,
+}) => {
+  const { page } = await device();
+  await openApp(page, '/tasks');
+  await page
+    .getByRole('button', { name: 'Renew TLS certs on the reverse proxy', exact: true })
+    .click();
+  const panel = page.getByRole('complementary', { name: 'Task details' });
+  await expect(panel.getByRole('button', { name: /^Reminder:/ })).toBeVisible();
+  const tops = await panel
+    .locator('dl dd')
+    .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(tops.slice(1).map((t, i) => t - tops[i]!)).toEqual([29, 29, 29]);
+  const subs = await panel
+    .locator('li')
+    .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(subs.slice(1).map((t, i) => t - subs[i]!)).toEqual([40, 40]);
+  await expect(panel.getByRole('combobox')).toHaveCount(0);
+  await panel.getByRole('button', { name: /^List:/ }).click();
+  await page
+    .getByRole('dialog', { name: 'List' })
+    .getByRole('combobox')
+    .selectOption({ label: 'Work' });
+  await page.getByRole('dialog', { name: 'List' }).getByRole('button', { name: 'Save' }).click();
+  await expect(panel.getByRole('button', { name: 'List: Work' })).toBeVisible();
+});
+
+test('the sign-in card does not cover the details panel and does not take focus', async ({
+  device,
+}) => {
+  const { page, context } = await device();
+  await openApp(page, '/tasks');
+  await page.getByRole('button', { name: 'Pay electric bill', exact: true }).click();
+  const del = page
+    .getByRole('complementary', { name: 'Task details' })
+    .getByRole('button', { name: 'Delete', exact: true });
+  await expect(del).toBeVisible();
+  await context.clearCookies();
+  const input = page.getByRole('textbox', { name: 'Quick add a task' });
+  await input.fill('signed out add');
+  await input.press('Enter');
+  const card = page.getByRole('dialog', { name: 'Sign in to sync' });
+  await expect(card).toBeVisible();
+  const c = (await card.boundingBox())!;
+  const d = (await del.boundingBox())!;
+  const overlaps =
+    c.x < d.x + d.width && c.x + c.width > d.x && c.y < d.y + d.height && c.y + c.height > d.y;
+  expect(overlaps).toBe(false);
+  expect(
+    await page.evaluate(() => !!document.activeElement?.closest('[aria-labelledby$="-t"]')),
+  ).toBe(false);
+});

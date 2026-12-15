@@ -83,6 +83,7 @@ function SettingsInner() {
   const [authRequired, setAuthRequired] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const note = useFeedNote();
+  const offline = status.state === 'offline';
   const feed = buildFeedUrl(location.origin, settings, [], 'any');
 
   useEffect(() => {
@@ -172,11 +173,12 @@ function SettingsInner() {
         <p className={styles.p}>Subscribe from any calendar app.</p>
         <FeedUrlField url={feed.url} ready={feed.ready} />
         {note && <p className={styles.note}>Feed updates when this device syncs</p>}
+        {offline && <p className={styles.note}>Available when online</p>}
         <div className={styles.actions}>
           <Button
             variant="outlineSoft"
             size="sm"
-            disabled={!feed.ready}
+            disabled={!feed.ready || offline}
             onClick={() => void rotate()}
           >
             Rotate token

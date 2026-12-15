@@ -227,25 +227,58 @@ function Row({
 }
 
 function ListRow({ view }: { view: TaskView }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Row label="List">
+      <ValueButton label="List" text={view.list?.name ?? 'Inbox'} onClick={() => setOpen(true)} />
+      {open && <ListEditor view={view} onClose={() => setOpen(false)} />}
+    </Row>
+  );
+}
+
+function ListEditor({ view, onClose }: { view: TaskView; onClose: () => void }) {
   const lists = useLists();
   const { guard } = useTaskActions();
   const id = useId();
-  const current = view.list?.id ?? INBOX_LIST_ID;
+  const [value, setValue] = useState(view.list?.id ?? INBOX_LIST_ID);
   return (
-    <Row label="List" htmlFor={id}>
-      <select
-        id={id}
-        className={cx(styles.field, styles.select)}
-        value={current}
-        onChange={(e) => void guard(updateTask(view.task.id, { listId: e.target.value }))}
+    <Modal title="List" onClose={onClose}>
+      <form
+        className={styles.editor}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value !== (view.list?.id ?? INBOX_LIST_ID)) {
+            void guard(updateTask(view.task.id, { listId: value }));
+          }
+          onClose();
+        }}
       >
-        {lists.map((l) => (
-          <option key={l.id} value={l.id}>
-            {l.name}
-          </option>
-        ))}
-      </select>
-    </Row>
+        <label className={styles.editorLabel} htmlFor={id}>
+          Move to list
+        </label>
+        <select
+          id={id}
+          data-autofocus
+          className={cx(styles.editorField, styles.select)}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        >
+          {lists.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+        <EditorActions>
+          <Button variant="outlineSoft" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="sm" type="submit">
+            Save
+          </Button>
+        </EditorActions>
+      </form>
+    </Modal>
   );
 }
 

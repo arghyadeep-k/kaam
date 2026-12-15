@@ -11,6 +11,7 @@ import {
   localInstant,
   makeOp,
   MAX_FUTURE_DRIFT_MS,
+  nextTagSort,
   validateOp,
   type AnyOp,
   type EntityMap,
@@ -255,6 +256,26 @@ export class Store {
     if (res.rejected.length) throw new Error(`Inbox rejected: ${res.rejected[0]?.reason}`);
   }
 
+  /**
+   * Gives tags that have no `sort` (written before tags had an order) a place after the sorted ones,
+   * in name order. Done with internal patch ops so every client receives it on its next sync.
+   */
+  migrateTagSort(): number {
+    const tags = this.live('tag');
+    const legacy = tags
+      .filter((t) => typeof t.sort !== 'number' || !Number.isFinite(t.sort))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1));
+    if (legacy.length === 0) return 0;
+    const sorted = tags.filter((t) => !legacy.includes(t));
+    let next = nextTagSort(sorted);
+    const clock = createClock(SEED_DEVICE, { wallNow: () => this.now().getTime() });
+    clock.receive(this.clock.now());
+    const ops = legacy.map((t) => makeOp(clock, 'tag', t.id, 'patch', { sort: next++ }));
+    const res = this.applyOps(ops, { internal: true });
+    if (res.rejected.length) throw new Error(`Tag order rejected: ${res.rejected[0]?.reason}`);
+    return legacy.length;
+  }
+
   // ---------- writes ----------
 
   /**
@@ -272,7 +293,11 @@ export class Store {
           result.rejected.push({ opId: typeof id === 'string' ? id : '', reason: v.reason });
           continue;
         }
-        const op = v.op;
+        let op = v.op;
+        // A tag created by a client that predates tag order gets the next place in the order.
+        if (op.entity === 'tag' && op.kind === 'create' && op.fields.sort === undefined) {
+          op = { ...op, fields: { ...op.fields, sort: nextTagSort(this.live('tag')) } } as AnyOp;
+        }
         if (!opts.internal && isReservedDeviceId(op.deviceId)) {
           result.rejected.push({ opId: op.opId, reason: 'Reserved device id' });
           continue;

@@ -81,6 +81,9 @@ export function Modal({
       className={cx(styles.dialog, wide && styles.wide)}
       onCancel={(e) => {
         e.preventDefault();
+        // A dialog inside another one (a popover in the drawer) must not close its parent too:
+        // React bubbles this event through the component tree.
+        e.stopPropagation();
         onClose();
       }}
       onClick={(e) => {
@@ -120,6 +123,9 @@ export function Drawer({ title, onClose, children, focusSel }: DrawerProps) {
       data-testid="drawer"
       onCancel={(e) => {
         e.preventDefault();
+        // A dialog inside another one (a popover in the drawer) must not close its parent too:
+        // React bubbles this event through the component tree.
+        e.stopPropagation();
         onClose();
       }}
       onClick={(e) => {
@@ -200,6 +206,9 @@ export function Sheet({
       style={style}
       onCancel={(e) => {
         e.preventDefault();
+        // A dialog inside another one (a popover in the drawer) must not close its parent too:
+        // React bubbles this event through the component tree.
+        e.stopPropagation();
         onClose();
       }}
       onClick={(e) => {

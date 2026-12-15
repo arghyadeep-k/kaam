@@ -68,7 +68,9 @@ describe('sortTags', () => {
   it('nextTagSort is one past the largest', () => {
     expect(nextTagSort([])).toBe(0);
     expect(nextTagSort([t('1', 'a', 0), t('2', 'b', 4)])).toBe(5);
-    expect(nextTagSort([t('1', 'a')])).toBe(0);
+    // a tag without a sort occupies the place after the sorted ones
+    expect(nextTagSort([t('1', 'a')])).toBe(1);
+    expect(nextTagSort([t('1', 'a', 2), t('2', 'b'), t('3', 'c')])).toBe(5);
   });
   it("buildViews returns each task's tags in that order, whatever their names", () => {
     const d: Dataset = JSON.parse(JSON.stringify(ds)) as Dataset;

@@ -115,3 +115,15 @@ test('the settings page works at phone width and from the sidebar gear', async (
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test('Rotate token is disabled with a note while offline', async ({ device }) => {
+  const { page, context } = await device();
+  await page.goto('/settings');
+  await expect(page.getByTestId('sync-status').first()).toHaveText(SYNCED);
+  await expect(page.getByRole('button', { name: 'Rotate token' })).toBeEnabled();
+  await context.setOffline(true);
+  await expect(page.getByRole('button', { name: 'Rotate token' })).toBeDisabled();
+  await expect(page.getByText('Available when online')).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByRole('button', { name: 'Rotate token' })).toBeEnabled();
+});

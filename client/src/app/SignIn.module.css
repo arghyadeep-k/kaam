@@ -4,6 +4,13 @@
   z-index: 60;
   max-width: calc(100vw - 32px);
 }
+/* Wide screens: over the left of the main column, clear of the details panel (Delete) on the right
+   and of the toasts' centre. */
+@media (min-width: 721px) {
+  .wrap {
+    inset: auto auto 16px 264px;
+  }
+}
 .card {
   width: 340px;
   max-width: 100%;

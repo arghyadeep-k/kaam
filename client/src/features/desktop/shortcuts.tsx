@@ -144,6 +144,7 @@ export const SHORTCUT_HELP: ShortcutHelpGroup[] = [
     heading: 'When a task is focused',
     keys: [
       { keys: '↓ / ↑', what: 'Next / previous task' },
+      { keys: 'Home / End', what: 'First / last task' },
       { keys: 'Space', what: 'Mark done' },
       { keys: 'Delete', what: 'Delete the task' },
       { keys: 'Esc', what: 'Close the details panel' },

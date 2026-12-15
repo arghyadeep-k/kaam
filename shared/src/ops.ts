@@ -231,7 +231,8 @@ const fieldSchemas = {
         'must start with a lowercase letter, then letters, digits, _ or - (max 40)',
       ),
     color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'must be a #RRGGBB colour'),
-    sort: z.number().finite(),
+    // Optional so ops from clients that predate tag order still validate; the server fills it in.
+    sort: z.number().finite().optional(),
   }),
   taskTag: z.strictObject({ taskId: idS, tagId: idS }),
   subtask: z.strictObject({

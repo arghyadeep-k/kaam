@@ -279,10 +279,9 @@ const base = (over: Record<string, unknown>) => ({
 describe('tag sort', () => {
   const create = (fields: Record<string, unknown>) =>
     validateOp(base({ entity: 'tag', id: 'g1', kind: 'create', fields }));
-  it('a full tag create needs a numeric sort', () => {
+  it('a tag create without sort is still valid (old clients); a bad sort is not', () => {
     expect(create({ name: 'home', color: '#C2410C', sort: 3 }).ok).toBe(true);
-    const missing = create({ name: 'home', color: '#C2410C' });
-    expect(missing.ok).toBe(false);
+    expect(create({ name: 'home', color: '#C2410C' }).ok).toBe(true);
     expect(create({ name: 'home', color: '#C2410C', sort: '3' }).ok).toBe(false);
     expect(create({ name: 'home', color: '#C2410C', sort: Infinity }).ok).toBe(false);
   });

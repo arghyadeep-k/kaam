@@ -63,12 +63,18 @@ export function sortTags<T extends Pick<Tag, 'id' | 'name'> & { sort?: number }>
   });
 }
 
-/** The sort value for a new tag: one after the largest in use. */
+/**
+ * The sort value for a new tag: after every sorted tag, and after the tags that have no sort yet
+ * (they occupy the positions following the sorted ones), so a new tag never jumps above them.
+ */
 export function nextTagSort(tags: { sort?: number }[]): number {
   let max = -1;
-  for (const t of tags)
+  let unsorted = 0;
+  for (const t of tags) {
     if (typeof t.sort === 'number' && Number.isFinite(t.sort)) max = Math.max(max, t.sort);
-  return max + 1;
+    else unsorted++;
+  }
+  return max + 1 + unsorted;
 }
 
 export function buildViews(ds: Dataset): TaskView[] {

@@ -99,3 +99,31 @@ describe('Dialog family', () => {
     expect(screen.getByLabelText('Two')).toHaveFocus();
   });
 });
+
+describe('nested dialogs', () => {
+  it('Escape in a popover closes only the popover, not the drawer around it', async () => {
+    const user = userEvent.setup();
+    const onDrawer = vi.fn();
+    function Both() {
+      const [pop, setPop] = useState(false);
+      return (
+        <Drawer title="Outer" onClose={onDrawer}>
+          <button onClick={() => setPop(true)}>Edit due</button>
+          {pop && (
+            <Modal title="Inner" onClose={() => setPop(false)}>
+              <input aria-label="Date" />
+            </Modal>
+          )}
+        </Drawer>
+      );
+    }
+    render(<Both />);
+    await user.click(screen.getByRole('button', { name: 'Edit due' }));
+    screen
+      .getByRole('dialog', { name: 'Inner' })
+      .dispatchEvent(new Event('cancel', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Inner' })).toBeNull());
+    expect(onDrawer).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Outer' })).toBeInTheDocument();
+  });
+});
