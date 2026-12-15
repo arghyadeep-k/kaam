@@ -95,7 +95,7 @@ describe('sign-in', () => {
     const server = new FakeServer();
     server.authed = false;
     server.authRequired = true;
-    const engine = new SyncEngine(store, server.api(), fakeEnv());
+    const engine = new SyncEngine(store, server.api(), fakeEnv(), { reauth: server.reauth });
     const user = userEvent.setup();
     await createTask({ title: 'queued' });
     render(

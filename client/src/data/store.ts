@@ -52,10 +52,14 @@ export interface FullStatus extends SyncStatus {
   lastSyncedAt: string | null;
   /** The server's message for the failure behind the `error` state (this tab only), else null. */
   errorMessage: string | null;
+  /** The server answered as a different account than the one this data belongs to (this tab only). */
+  accountMismatch: boolean;
 }
 
 export interface StoreOptions {
   dbName?: string;
+  /** BroadcastChannel name; include the account so two accounts never share it. */
+  channelName?: string;
   /** null disables cross-tab messaging. */
   channel?: ChannelLike | null;
   deviceBase?: string;
@@ -67,11 +71,11 @@ export interface StoreOptions {
   onBlocked?: () => void;
 }
 
-function defaultChannel(): ChannelLike | null {
+function defaultChannel(name = 'kaam'): ChannelLike | null {
   try {
     return typeof BroadcastChannel === 'undefined'
       ? null
-      : (new BroadcastChannel('kaam') as ChannelLike);
+      : (new BroadcastChannel(name) as ChannelLike);
   } catch {
     return null;
   }
@@ -131,6 +135,7 @@ export class DataStore {
   private lastSyncedV: string | null = null;
   private stateV: SyncState;
   private errorMessageV: string | null = null;
+  private mismatchV = false;
   private statusV: FullStatus;
 
   private constructor(
@@ -152,6 +157,7 @@ export class DataStore {
       lastSyncedAt: null,
       serverName: null,
       errorMessage: null,
+      accountMismatch: false,
     };
   }
 
@@ -179,7 +185,7 @@ export class DataStore {
       ...(hlc ? { initial: hlc } : {}),
       ...(opts.wallNow ? { wallNow: opts.wallNow } : {}),
     });
-    const chan = opts.channel === undefined ? defaultChannel() : opts.channel;
+    const chan = opts.channel === undefined ? defaultChannel(opts.channelName) : opts.channel;
     const strict = opts.strictValidation ?? import.meta.env.DEV;
     const store = new DataStore(db, deviceId, clock, chan, strict);
     ref.store = store;
@@ -368,6 +374,7 @@ export class DataStore {
       lastSyncedAt: this.lastSyncedV,
       serverName: this.settingsV?.serverName ?? null,
       errorMessage: this.stateV === 'error' ? this.errorMessageV : null,
+      accountMismatch: this.mismatchV,
     };
     const p = this.statusV;
     if (
@@ -376,7 +383,8 @@ export class DataStore {
       p.issues === next.issues &&
       p.lastSyncedAt === next.lastSyncedAt &&
       p.serverName === next.serverName &&
-      p.errorMessage === next.errorMessage
+      p.errorMessage === next.errorMessage &&
+      p.accountMismatch === next.accountMismatch
     )
       return false;
     this.statusV = next;
@@ -736,6 +744,17 @@ export class DataStore {
     this.stateV = state;
     if (this.refreshStatus()) this.notify();
     if (broadcast) this.post({ type: 'status', state });
+  }
+
+  /** The server's pull said it belongs to another account: syncing stops until this clears. */
+  setAccountMismatch(on: boolean): void {
+    if (this.mismatchV === on) return;
+    this.mismatchV = on;
+    if (this.refreshStatus()) this.notify();
+  }
+
+  get accountMismatch(): boolean {
+    return this.mismatchV;
   }
 
   get syncState(): SyncState {

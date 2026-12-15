@@ -1,4 +1,4 @@
-import { SYNCED, expect, test } from './fixtures';
+import { SYNCED, expect, serverSettings, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 async function openApp(page: Page, path: string) {
@@ -158,13 +158,13 @@ test('"+N more" lists the whole day and a pill opens the task', async ({ device 
   );
 });
 
-test('the feed box follows the tag filter and Copy produces the URL', async ({ device }) => {
+test('the feed box follows the tag filter and Copy produces the URL', async ({
+  device,
+  server,
+}) => {
   const { page, context } = await device();
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const settings = (await (await context.request.get('/api/settings')).json()) as {
-    feedToken: string;
-    feedPath: string;
-  };
+  const settings = await serverSettings(server);
   await openApp(page, '/calendar');
   const origin = new URL(page.url()).origin;
   await expect(page.getByTestId('feed-url')).toHaveText(

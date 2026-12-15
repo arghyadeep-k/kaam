@@ -18,3 +18,4 @@ export { SyncEngine } from './sync';
 export { createApi } from './api';
 export { useData, useOptionalData } from './context';
 export { materialize, materializeRow } from './materialize';
+export * from './account';

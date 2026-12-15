@@ -25,7 +25,7 @@ export interface SyncEnv {
   listen(trigger: (kind: 'online' | 'offline' | 'focus' | 'visible') => void): () => void;
 }
 
-export function browserEnv(): SyncEnv {
+export function browserEnv(lockName = 'kaam-sync'): SyncEnv {
   return {
     isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
     isVisible: () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -35,7 +35,7 @@ export function browserEnv(): SyncEnv {
         await fn();
         return true;
       }
-      return locks.request('kaam-sync', { ifAvailable: !wait }, async (lock) => {
+      return locks.request(lockName, { ifAvailable: !wait }, async (lock) => {
         if (!lock) return false;
         await fn();
         return true;
@@ -66,6 +66,23 @@ export function browserEnv(): SyncEnv {
   };
 }
 
+/** The server answered a pull as a different account than the one this local data belongs to. */
+export class AccountMismatchError extends Error {
+  constructor() {
+    super('Signed in as a different account');
+    this.name = 'AccountMismatchError';
+  }
+}
+
+export interface EngineOptions {
+  /** The account this data belongs to; a pull for any other user stops syncing. */
+  userId?: string;
+  /** Called when the server answers 401: the session ended (the account layer flips sessionValid). */
+  onUnauthorized?: () => void;
+  /** Signs the same account in again with its password and stores the new token (throws AuthError). */
+  reauth?: (password: string) => Promise<void>;
+}
+
 export class SyncEngine {
   private timer: unknown = null;
   private timerAt = 0;
@@ -74,11 +91,14 @@ export class SyncEngine {
   private attempt = 0;
   private unlisten: (() => void) | null = null;
   private started = false;
+  /** Set after an account mismatch: no cycle runs until resume(). */
+  private halted = false;
 
   constructor(
     private readonly store: DataStore,
     private readonly api: Api,
     private readonly env: SyncEnv = browserEnv(),
+    private readonly opts: EngineOptions = {},
   ) {}
 
   start(): void {
@@ -166,6 +186,7 @@ export class SyncEngine {
   }
 
   private async runOnce(opts: { quiet?: boolean; poll?: boolean }): Promise<void> {
+    if (this.halted) return;
     if (this.store.syncState === 'signedOut' && opts.poll) return;
     if (opts.poll && !this.env.isVisible()) {
       // Hidden tabs sit out; the visibility trigger catches up.
@@ -219,15 +240,15 @@ export class SyncEngine {
     let message: string | null = null;
     if (e instanceof HttpStatusError && e.message !== `HTTP ${e.status}`) message = e.message;
     if (e instanceof NetworkError) state = 'offline';
-    else if (e instanceof UnauthorizedError) {
+    else if (e instanceof AccountMismatchError) {
+      this.halted = true;
+      this.store.setAccountMismatch(true);
+      this.store.setSyncState('error', true, e.message);
+      return; // stays stopped until the user signs in as the right account
+    } else if (e instanceof UnauthorizedError) {
+      // A bearer token the server refuses is a finished session (expired, revoked, user disabled).
       state = 'signedOut';
-      try {
-        const me = await this.api.me();
-        // A session that is fine (or no password at all) means the 401 was transient.
-        if (me.authenticated) state = 'error';
-      } catch (e2) {
-        if (e2 instanceof NetworkError) state = 'offline';
-      }
+      this.opts.onUnauthorized?.();
     } else if (!(e instanceof HttpStatusError)) {
       console.error('[kaam] sync failed', e);
     }
@@ -300,6 +321,9 @@ export class SyncEngine {
     let restarted = false;
     for (;;) {
       const resp = await this.api.pull(cursor);
+      if (this.opts.userId !== undefined && resp.userId !== this.opts.userId) {
+        throw new AccountMismatchError();
+      }
       const otherDb = store.instanceId !== null && resp.instanceId !== store.instanceId;
       if ((resp.reset || otherDb) && !replace) {
         if (restarted) throw new HttpStatusError(502, 'server keeps asking for a reset');
@@ -336,21 +360,33 @@ export class SyncEngine {
       if (!(e instanceof UnauthorizedError)) throw e;
     }
     await this.store.clearFeedToken();
+    this.opts.onUnauthorized?.();
     this.store.setSyncState('signedOut');
   }
 
-  /** Signs in and resumes syncing. Throws Error('wrong password') or a network error. */
+  /** Signs the account in again with its password and resumes syncing. */
   async login(password: string): Promise<void> {
+    const reauth = this.opts.reauth;
+    if (!reauth) throw new Error('Signing in is not available here');
     try {
-      await this.api.login(password);
+      await reauth(password);
     } catch (e) {
-      if (e instanceof UnauthorizedError) throw new Error('Wrong password');
-      if (e instanceof HttpStatusError && e.status === 429) {
-        throw new Error('Too many attempts. Try again later.');
+      if (e instanceof Error && e.name === 'AuthError') {
+        const status = (e as Error & { status: number }).status;
+        if (status === 401) throw new Error('Wrong password');
+        if (status === 429) throw new Error('Too many attempts. Try again later.');
+        if (status === 0) throw new Error('Cannot reach the server');
+        throw new Error(e.message);
       }
-      if (e instanceof NetworkError) throw new Error('Cannot reach the server');
       throw e;
     }
+    await this.resume();
+  }
+
+  /** The session is valid again (new token): clear stop conditions and sync now. */
+  async resume(): Promise<void> {
+    this.halted = false;
+    this.store.setAccountMismatch(false);
     this.store.setSyncState('syncing');
     this.attempt = 0;
     await this.syncNow();

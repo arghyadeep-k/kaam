@@ -1,4 +1,4 @@
-import { SYNCED, expect, quickAdd, test } from './fixtures';
+import { SYNCED, expect, expireSession, quickAdd, test } from './fixtures';
 
 for (const vp of [
   { name: 'desktop-1440', width: 1440, height: 900, route: '/tasks' },
@@ -67,7 +67,7 @@ for (const vp of [
     await shot('error', 'Sync issue');
     await page.unroute('**/api/sync*');
 
-    await context.clearCookies();
+    await expireSession(page);
     await page.goto('/dev/data');
     await quickAdd(page, 'Signed out task');
     await page.getByTestId('sync-now').click();

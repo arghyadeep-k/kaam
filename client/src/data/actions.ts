@@ -28,6 +28,7 @@ import {
   type TaskTag,
 } from '@kaam/shared';
 import type { ServerSettings } from './db';
+import { getActiveCredentials } from './credentials';
 import { getEngine, getStore } from './instance';
 import { materializeRow, rowKey } from './materialize';
 import type { DataStore, UndoGroup } from './store';
@@ -562,10 +563,12 @@ export async function logout(): Promise<void> {
 /** Replaces the calendar-feed token on the server (old feed links stop working) and keeps the new one. */
 export async function rotateFeedToken(): Promise<void> {
   let res: Response;
+  const cred = getActiveCredentials();
   try {
-    res = await fetch('/api/settings/feed-token/rotate', {
+    res = await fetch(`${cred?.baseUrl ?? ''}/api/settings/feed-token/rotate`, {
       method: 'POST',
-      credentials: 'same-origin',
+      headers: cred ? { Authorization: `Bearer ${cred.token}` } : {},
+      credentials: 'omit',
     });
   } catch {
     throw new Error('Offline. Try again when this device is online.');

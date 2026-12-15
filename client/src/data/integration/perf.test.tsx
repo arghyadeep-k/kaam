@@ -62,6 +62,7 @@ function bigPull(): PullResponse {
   return {
     cursor: 99999,
     instanceId: 'perf',
+    userId: 'u',
     changes: {
       task: tasks,
       taskTag: taskTags,

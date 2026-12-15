@@ -52,7 +52,9 @@ export function buildCsp(html: string): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    "connect-src 'self'",
+    // The server picker lets the app talk to any Kaam server the user types in, so connections to any
+    // https origin are allowed. http: is listed for LAN servers; browsers still block it from https pages.
+    "connect-src 'self' https: http:",
     "manifest-src 'self'",
     "worker-src 'self'",
     "object-src 'none'",

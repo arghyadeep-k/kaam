@@ -1,5 +1,6 @@
 import {
   PASSWORD,
+  expireSession,
   SYNCED,
   expect,
   openData,
@@ -249,8 +250,8 @@ test('8. expired session: edits queue, then sync after signing in again', async 
   device,
   server,
 }) => {
-  const { page, context } = await device();
-  await context.clearCookies(); // the session expires
+  const { page } = await device();
+  await expireSession(page); // the session ends
   await quickAdd(page, 'Written while signed out');
   await rename(page, 'Written while signed out', 'Written while signed out 2');
   await page.getByTestId('sync-now').click();

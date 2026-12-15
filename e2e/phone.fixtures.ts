@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import { SYNCED, expect, login, test as base } from './fixtures';
+import { SYNCED, expect, signIn, test as base } from './fixtures';
 
 export { expect, SYNCED };
 export type { ServerTask } from './fixtures';
@@ -35,7 +35,7 @@ export const test = base.extend<{
         colorScheme: opts.colorScheme ?? 'light',
       });
       made.push(context);
-      await login(context.request);
+      await signIn(context, server);
       const page = await context.newPage();
       if (opts.fixClock) {
         const [y, m, d] = todayLocal().split('-').map(Number) as [number, number, number];

@@ -90,51 +90,18 @@ describe('configuration', () => {
 
 describe('cross-site requests', () => {
   const ops = { ops: [] };
-  const cookieOf = async (s: ReturnType<typeof makeServer>) => {
-    const res = await s.raw.request(
+  it('does not read or set cookies: a cookie alone never authenticates', async () => {
+    const s = makeServer();
+    const login = await s.raw.request(
       '/api/auth/login',
       json({ username: 'tester', password: TEST_PASSWORD }),
     );
-    return (res.headers.get('set-cookie') ?? '').split(';')[0] as string;
-  };
-
-  it('refuses a cross-site or same-site request that carries the session cookie', async () => {
-    const s = makeServer();
-    const cookie = await cookieOf(s);
-    for (const site of ['cross-site', 'same-site']) {
-      const res = await s.raw.request(
-        'http://localhost/api/sync',
-        json(ops, { headers: { 'sec-fetch-site': site, cookie } }),
-      );
-      expect(res.status, site).toBe(403);
-    }
-    const read = await s.raw.request('http://localhost/api/sync?cursor=0', {
-      headers: { 'sec-fetch-site': 'cross-site', cookie },
-    });
-    expect(read.status).toBe(403);
-  });
-
-  it('refuses a mismatched or null Origin on a cookie request when Sec-Fetch-Site is absent', async () => {
-    const s = makeServer();
-    const cookie = await cookieOf(s);
-    for (const origin of ['http://evil.example', 'http://localhost:9999', 'null', 'not a url']) {
-      const res = await s.raw.request(
-        'http://localhost:8787/api/sync',
-        json(ops, { headers: { origin, cookie } }),
-      );
-      expect(res.status, origin).toBe(403);
-    }
-  });
-
-  it('refuses a cross-site cookie request even with a junk Authorization header trick', async () => {
-    // A bearer header means the cookie is ignored entirely, so this is a plain 401, not a pass.
-    const s = makeServer();
-    const cookie = await cookieOf(s);
+    expect(login.status).toBe(200);
+    expect(login.headers.get('set-cookie')).toBeNull();
+    const { token } = (await login.json()) as { token: string };
     const res = await s.raw.request(
       'http://localhost/api/sync',
-      json(ops, {
-        headers: { 'sec-fetch-site': 'cross-site', cookie, authorization: 'Bearer nope' },
-      }),
+      json(ops, { headers: { cookie: `kaam_session=${token}` } }),
     );
     expect(res.status).toBe(401);
   });
@@ -156,7 +123,6 @@ describe('cross-site requests', () => {
 
   it('allows same-origin browsers and header-less clients', async () => {
     const s = makeServer();
-    const cookie = await cookieOf(s);
     const cases: Record<string, string>[] = [
       { 'sec-fetch-site': 'same-origin', origin: 'http://localhost:8787' },
       { 'sec-fetch-site': 'none' },
@@ -166,7 +132,7 @@ describe('cross-site requests', () => {
     for (const headers of cases) {
       const res = await s.raw.request(
         'http://localhost:8787/api/sync',
-        json(ops, { headers: { ...headers, cookie } }),
+        json(ops, { headers: { ...headers, authorization: `Bearer ${s.token}` } }),
       );
       expect(res.status, JSON.stringify(headers)).toBe(200);
     }
@@ -174,18 +140,12 @@ describe('cross-site requests', () => {
 
   it('compares Origin with X-Forwarded-Host only behind a trusted proxy', async () => {
     const headers = { origin: 'https://kaam.example.com', 'x-forwarded-host': 'kaam.example.com' };
+    const login = json({ username: 'tester', password: TEST_PASSWORD }, { headers });
     const trusted = makeServer({ trustProxy: true });
-    const cookie = await cookieOf(trusted);
-    const ok = await trusted.raw.request(
-      'http://127.0.0.1:8787/api/sync',
-      json(ops, { headers: { ...headers, cookie } }),
-    );
+    const ok = await trusted.raw.request('http://127.0.0.1:8787/api/auth/login', login);
     expect(ok.status).toBe(200);
     const untrusted = makeServer();
-    const no = await untrusted.raw.request(
-      'http://127.0.0.1:8787/api/sync',
-      json(ops, { headers: { ...headers, cookie: await cookieOf(untrusted) } }),
-    );
+    const no = await untrusted.raw.request('http://127.0.0.1:8787/api/auth/login', login);
     expect(no.status).toBe(403);
   });
 

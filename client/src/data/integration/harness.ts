@@ -1,6 +1,7 @@
 // Verifier harness: real DataStore/SyncEngine on fake-indexeddb against the REAL server (in-process Hono app).
 // Copied into <worktree>/client/src/data/ to run under the client vitest project.
 import { ENTITY_NAMES, type EntityName, type PullResponse } from '@kaam/shared';
+import { AuthError } from '../account';
 import { createApi, NetworkError, UnauthorizedError, type Api } from '../api';
 import { setStore } from '../instance';
 import { DataStore, type ChannelLike } from '../store';
@@ -84,7 +85,6 @@ export interface Faults {
 
 export class ServerBox {
   srv: TestServer;
-  cookie = '';
   constructor() {
     this.srv = makeServer({}, () => new Date());
   }
@@ -103,7 +103,7 @@ export class ServerBox {
     return this.srv.app;
   }
   async full(): Promise<PullResponse> {
-    const r = await this.app.request('/api/sync?cursor=0', { headers: { cookie: this.cookie } });
+    const r = await this.app.request('/api/sync?cursor=0');
     return (await r.json()) as PullResponse;
   }
   appliedOpIds(): string[] {
@@ -115,16 +115,10 @@ export class ServerBox {
 
 /** Api against the real server with injectable faults. */
 export function faultyApi(box: ServerBox, faults: Faults, r: Rng, log: string[]): Api {
-  let cookie = '';
-  const fetchFn = (async (path: string, init: RequestInit = {}) => {
-    const headers = new Headers(init.headers);
-    if (cookie) headers.set('cookie', cookie);
-    const res = await box.app.request(path, { ...init, headers, signal: undefined });
-    const sc = res.headers.get('set-cookie');
-    if (sc) cookie = sc.split(';')[0]!;
-    return res;
-  }) as unknown as typeof fetch;
-  const real = createApi(fetchFn);
+  // box.app signs every request in as the box's account (bearer token) unless it carries its own.
+  const fetchFn = (async (path: string, init: RequestInit = {}) =>
+    box.app.request(path, { ...init, signal: undefined })) as unknown as typeof fetch;
+  const real = createApi({ baseUrl: '', token: null, fetch: fetchFn });
   const delay = async () => {
     if (faults.maxDelayMs > 0)
       await new Promise((res) => setTimeout(res, r.int(faults.maxDelayMs + 1)));
@@ -168,12 +162,16 @@ export function faultyApi(box: ServerBox, faults: Faults, r: Rng, log: string[])
       if (faults.offline) throw new NetworkError('offline');
       return { authRequired: true, authenticated: !faults.sessionExpired };
     },
-    async login(pw) {
-      if (faults.offline) throw new NetworkError('offline');
-      if (pw !== 'pw') throw new UnauthorizedError();
-      faults.sessionExpired = false;
-    },
     async logout() {},
+  };
+}
+
+/** What the engine's `login(password)` does in the simulation: password 'pw' signs back in. */
+export function reauthFor(faults: Faults): (password: string) => Promise<void> {
+  return async (pw) => {
+    if (faults.offline) throw new AuthError('offline', 0);
+    if (pw !== 'pw') throw new AuthError('wrong password', 401);
+    faults.sessionExpired = false;
   };
 }
 
@@ -232,7 +230,9 @@ export async function openTab(box: ServerBox, d: DeviceSim, r: Rng): Promise<Tab
     channel: d.hub.make(),
     strictValidation: true,
   });
-  const engine = new SyncEngine(store, faultyApi(box, d.faults, r, d.log), env(d));
+  const engine = new SyncEngine(store, faultyApi(box, d.faults, r, d.log), env(d), {
+    reauth: reauthFor(d.faults),
+  });
   const tab = { store, engine, label: `${d.name}/${store.deviceId}` };
   d.tabs.push(tab);
   return tab;
@@ -253,9 +253,7 @@ export async function serverState(box: ServerBox) {
   let cursor = 0;
   const all = new Map<string, Record<string, unknown>>();
   for (;;) {
-    const r = await box.app.request(`/api/sync?cursor=${cursor}`, {
-      headers: { cookie: box.cookie },
-    });
+    const r = await box.app.request(`/api/sync?cursor=${cursor}`);
     const p = (await r.json()) as PullResponse;
     for (const e of ENTITY_NAMES)
       for (const row of p.changes[e] as unknown as Record<string, unknown>[])

@@ -87,8 +87,4 @@ export interface SessionInfo {
 
 export interface MeResponse {
   user: AuthUser;
-  /** @deprecated Compatibility with the cookie-era client; Phase 2 removes it. */
-  authRequired: true;
-  /** @deprecated Compatibility with the cookie-era client; Phase 2 removes it. */
-  authenticated: true;
 }

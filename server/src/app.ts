@@ -16,18 +16,8 @@ import {
 } from '@kaam/shared';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { deleteCookie, getCookie, setCookie as setCookieHeader } from 'hono/cookie';
 import { z } from 'zod';
-import {
-  Accounts,
-  COOKIE,
-  isHttps,
-  RateLimiter,
-  REMEMBER_MS,
-  toAuthUser,
-  type AuthContext,
-  type UserRow,
-} from './auth';
+import { Accounts, RateLimiter, toAuthUser, type AuthContext, type UserRow } from './auth';
 import { MIN_CLIENT_VERSION, VERSION, type Config } from './config';
 import { corsMiddleware } from './cors';
 import { crudRoutes, loadViews } from './crud';
@@ -67,7 +57,7 @@ export interface AppOptions {
 }
 
 export interface Env {
-  Variables: { auth: AuthContext; via: 'bearer' | 'cookie' };
+  Variables: { auth: AuthContext };
 }
 
 export interface Server {
@@ -158,28 +148,10 @@ export function createServer({
   app.onError(onError);
   app.notFound(notFound);
 
-  // @deprecated compatibility cookie (same token as the bearer token); Phase 2 removes it.
-  const setCookie = (c: Context, token: string, remember: boolean): void => {
-    setCookieHeader(c, COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      path: '/',
-      ...(remember ? { maxAge: REMEMBER_MS / 1000 } : {}),
-      secure: isHttps(c, config.trustProxy),
-    });
-  };
-  const clearCookie = (c: Context): void => {
-    deleteCookie(c, COOKIE, { path: '/', secure: isHttps(c, config.trustProxy) });
-  };
-
-  /** The Bearer token if the header is present (and then ONLY it counts), else the cookie. */
-  const credentials = (c: Context): { token: string | undefined; via: 'bearer' | 'cookie' } => {
+  /** The token of an `Authorization: Bearer` header, if any. Cookies are never read. */
+  const bearer = (c: Context): string | undefined => {
     const h = c.req.header('authorization');
-    if (h !== undefined) {
-      const m = /^Bearer\s+(\S+)\s*$/i.exec(h);
-      return { token: m?.[1], via: 'bearer' };
-    }
-    return { token: getCookie(c, COOKIE), via: 'cookie' };
+    return h === undefined ? undefined : /^Bearer\s+(\S+)\s*$/i.exec(h)?.[1];
   };
 
   const retryLater = (c: Context, windowMs: number, what: string): never => {
@@ -204,10 +176,8 @@ export function createServer({
   const authResult = (
     c: Context,
     r: { token: string; user: UserRow; expiresAt: number },
-    remember: boolean,
     status: 200 | 201 = 200,
   ) => {
-    setCookie(c, r.token, remember);
     const out: AuthResult = { token: r.token, user: toAuthUser(r.user), expiresAt: r.expiresAt };
     return c.json(out, status);
   };
@@ -239,7 +209,7 @@ export function createServer({
     const user = await accounts.createUser({ username, password: b.password, name });
     const remember = b.remember ?? false;
     const s = accounts.startSession(user.id, remember, labelOf(c, b.label));
-    return authResult(c, { ...s, user }, remember, 201);
+    return authResult(c, { ...s, user }, 201);
   });
 
   app.post('/api/auth/login', async (c) => {
@@ -247,18 +217,14 @@ export function createServer({
     const b = await body(
       c,
       shape({
-        // Deprecated: a body with only `password` signs into the bootstrap admin, for the
-        // cookie-era client. Phase 2 makes username required.
-        username: z.string().max(200).optional(),
+        username: z.string().max(200),
         password: z.string().max(1024),
         remember: z.boolean().optional(),
         label: labelS,
       }),
     );
-    const legacy = b.username === undefined;
-    const username = b.username === undefined ? null : normalizeUsername(b.username);
-    // The deprecated password-only login shares the limit of the admin account it signs into.
-    const userKey = `u:${username ?? accounts.bootstrapAdmin()?.username ?? '\0no-admin'}`;
+    const username = normalizeUsername(b.username);
+    const userKey = `u:${username}`;
     if (loginIpLimiter.blocked(ip) || loginUserLimiter.blocked(userKey)) {
       retryLater(c, LOGIN_WINDOW_MS, 'login attempts');
     }
@@ -267,7 +233,7 @@ export function createServer({
     // failure (503) is not the caller's failed guess, so both are given back.
     loginIpLimiter.recordFailure(ip);
     loginUserLimiter.recordFailure(userKey);
-    const remember = b.remember ?? legacy;
+    const remember = b.remember ?? false;
     let r;
     try {
       r = await accounts.login(username, b.password, { remember, label: labelOf(c, b.label) });
@@ -279,36 +245,26 @@ export function createServer({
     if (!r) throw new HttpError(401, 'invalid username or password');
     loginIpLimiter.undo(ip);
     loginUserLimiter.reset(userKey);
-    return authResult(c, r, remember);
+    return authResult(c, r);
   });
 
   app.post('/api/auth/logout', (c) => {
-    const a = accounts.authenticate(credentials(c).token);
+    const a = accounts.authenticate(bearer(c));
     if (a) accounts.revokeSession(a.user.id, a.session.id);
-    clearCookie(c);
     return c.json({ ok: true });
   });
 
   // ---------- everything else under /api needs a session ----------
   app.use('/api/*', async (c, next) => {
-    const { token, via } = credentials(c);
-    const a = accounts.authenticate(token);
+    const a = accounts.authenticate(bearer(c));
     if (!a) return c.json({ error: 'unauthorized' }, 401);
     c.set('auth', a);
-    c.set('via', via);
     await next();
-    if (via === 'cookie' && a.session.remember && a.touched) {
-      setCookie(c, token as string, true); // slide the cookie along with the session
-    }
   });
 
   // ---------- account ----------
   app.get('/api/auth/me', (c) => {
-    const out: MeResponse = {
-      user: toAuthUser(c.var.auth.user),
-      authRequired: true,
-      authenticated: true,
-    };
+    const out: MeResponse = { user: toAuthUser(c.var.auth.user) };
     return c.json(out);
   });
 
@@ -346,7 +302,6 @@ export function createServer({
     const { password } = await body(c, shape({ password: z.string().max(1024) }));
     await confirmPassword(c, password);
     accounts.deleteUser(c.var.auth.user.id);
-    clearCookie(c);
     return c.json({ ok: true });
   });
 
@@ -366,10 +321,9 @@ export function createServer({
   );
 
   app.delete('/api/auth/sessions/:id', (c) => {
-    const { user, session } = c.var.auth;
+    const { user } = c.var.auth;
     const id = c.req.param('id');
     if (!accounts.revokeSession(user.id, id)) throw new HttpError(404, 'no such session');
-    if (id === session.id) clearCookie(c);
     return c.json({ ok: true });
   });
 

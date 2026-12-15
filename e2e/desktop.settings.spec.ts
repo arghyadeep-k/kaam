@@ -1,19 +1,24 @@
 import type { Page } from '@playwright/test';
-import { SYNCED, expect, test } from './fixtures';
+import { SYNCED, expect, serverSettings, test } from './fixtures';
 
 /** The theme saved in IndexedDB (written a moment after the click). */
 const savedTheme = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<string | null>((resolve) => {
-        const open = indexedDB.open('kaam');
-        open.onsuccess = () => {
-          const get = open.result.transaction('meta').objectStore('meta').get('theme');
-          get.onsuccess = () => resolve((get.result as string | undefined) ?? null);
-          get.onerror = () => resolve(null);
-        };
-        open.onerror = () => resolve(null);
-      }),
+  page.evaluate(() =>
+    // The account's data database is named kaam:<server hash>:<user id>.
+    indexedDB.databases().then(
+      (dbs) =>
+        new Promise<string | null>((resolve) => {
+          const name = dbs.find((d) => d.name?.startsWith('kaam:'))?.name;
+          if (!name) return resolve(null);
+          const open = indexedDB.open(name);
+          open.onsuccess = () => {
+            const get = open.result.transaction('meta').objectStore('meta').get('theme');
+            get.onsuccess = () => resolve((get.result as string | undefined) ?? null);
+            get.onerror = () => resolve(null);
+          };
+          open.onerror = () => resolve(null);
+        }),
+    ),
   );
 
 test('theme switching applies at once and persists across a reload', async ({ device }) => {
@@ -41,14 +46,13 @@ test('theme switching applies at once and persists across a reload', async ({ de
   await expect(html).not.toHaveAttribute('data-theme', /.+/);
 });
 
-test('settings: server, feed copy and rotate, sign out, backup, back link', async ({ device }) => {
+test('settings: server, feed copy and rotate, sign out, backup, back link', async ({
+  device,
+  server,
+}) => {
   const { page, context } = await device();
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const read = async () =>
-    (await (await context.request.get('/api/settings')).json()) as {
-      feedToken: string;
-      feedPath: string;
-    };
+  const read = () => serverSettings(server);
   const before = await read();
 
   await page.goto('/settings');

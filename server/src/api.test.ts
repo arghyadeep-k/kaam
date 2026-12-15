@@ -507,6 +507,9 @@ describe('static hosting', () => {
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain(`script-src 'self' 'sha256-${hash}'`);
     expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
+    // The server picker needs to reach other servers; script/default stay locked to self.
+    expect(csp).toContain("connect-src 'self' https: http:");
+    expect(csp).not.toMatch(/default-src[^;]*https:/);
   });
 
   it('falls back to index.html for SPA routes, not for api/feeds/assets/files', async () => {
