@@ -1,7 +1,15 @@
+import type { AuthResult } from '@kaam/shared';
+import {
+  accountDbName,
+  REGISTRY_CHANNEL,
+  REGISTRY_DB,
+  REGISTRY_KEY,
+  REGISTRY_STORE,
+  type StoredAccount,
+} from '../client/src/data/registry';
 import {
   expect,
   test as base,
-  type APIRequestContext,
   type Browser,
   type BrowserContext,
   type Page,
@@ -13,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const PASSWORD = 'test-pass-12345';
+export const ADMIN = 'admin';
 const root = resolve(import.meta.dirname, '..');
 
 function freePort(): Promise<number> {
@@ -50,7 +59,7 @@ async function startServer(): Promise<{ server: TestServer; stop: () => Promise<
     env: {
       ...process.env,
       KAAM_DB: join(dir, 'kaam.db'),
-      KAAM_ADMIN_USERNAME: 'admin',
+      KAAM_ADMIN_USERNAME: ADMIN,
       KAAM_ADMIN_PASSWORD: PASSWORD,
       KAAM_SEED: '1',
       KAAM_PORT: String(port),
@@ -71,13 +80,10 @@ async function startServer(): Promise<{ server: TestServer; stop: () => Promise<
   const server: TestServer = {
     url,
     async tasks() {
-      const r = await fetch(`${url}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: PASSWORD }),
+      const { token } = await apiLogin(url);
+      const res = await fetch(`${url}/api/tasks?includeDone=1`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
-      const cookie = r.headers.get('set-cookie')?.split(';')[0] ?? '';
-      const res = await fetch(`${url}/api/tasks?includeDone=1`, { headers: { cookie } });
       return (await res.json()) as ServerTask[];
     },
   };
@@ -126,15 +132,121 @@ async function newDevice(
     viewport: { width: 1440, height: 900 },
   });
   made.push(context);
-  await login(context.request);
+  await signIn(context, server);
   const page = await context.newPage();
   await openData(page);
   return { context, page };
 }
 
-export async function login(request: APIRequestContext): Promise<void> {
-  const r = await request.post('/api/auth/login', { data: { password: PASSWORD } });
-  expect(r.ok()).toBe(true);
+/** Logs in through the API (username and password of the bootstrap admin). */
+export async function apiLogin(serverUrl: string): Promise<AuthResult> {
+  const r = await fetch(`${serverUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: ADMIN, password: PASSWORD, remember: true }),
+  });
+  expect(r.ok).toBe(true);
+  return (await r.json()) as AuthResult;
+}
+
+/** GET /api/settings as the bootstrap admin (feed token and path). */
+export async function serverSettings(server: {
+  url: string;
+}): Promise<{ feedToken: string; feedPath: string }> {
+  const { token } = await apiLogin(server.url);
+  const res = await fetch(`${server.url}/api/settings`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return (await res.json()) as { feedToken: string; feedPath: string };
+}
+
+/**
+ * Signs a browser context in the way the app does: the bearer token and account go into the
+ * `kaam-accounts` IndexedDB (the format of client/src/data/registry.ts, which this imports), so the
+ * app finds a signed-in account on its first load. No sign-in screen is involved.
+ */
+export async function signIn(
+  context: BrowserContext,
+  server: { url: string },
+  session?: AuthResult,
+): Promise<AuthResult> {
+  const s = session ?? (await apiLogin(server.url));
+  const entry: StoredAccount = {
+    v: 1,
+    serverUrl: server.url,
+    serverName: 'test-server',
+    user: s.user,
+    token: s.token,
+    expiresAt: s.expiresAt,
+    dbName: accountDbName(server.url, s.user.id),
+  };
+  const page = await context.newPage();
+  try {
+    // A blank page on the app's origin (no app code runs), just to reach that origin's IndexedDB.
+    await page.route('**/__seed', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>seed</title>' }),
+    );
+    await page.goto(`${server.url}/__seed`);
+    await writeRegistry(page, entry);
+  } finally {
+    await page.close();
+  }
+  return s;
+}
+
+/** Writes the registry entry in `page`'s origin and tells the other tabs of it, like the app does. */
+export async function writeRegistry(page: Page, entry: StoredAccount): Promise<void> {
+  await page.evaluate(
+    async ({ entry, db, store, key, channel }) => {
+      const conn = await new Promise<IDBDatabase>((res, rej) => {
+        const req = indexedDB.open(db, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore(store);
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => rej(req.error);
+      });
+      await new Promise<void>((res, rej) => {
+        const tx = conn.transaction(store, 'readwrite');
+        tx.objectStore(store).put(entry, key);
+        tx.oncomplete = () => res();
+        tx.onerror = () => rej(tx.error);
+      });
+      conn.close();
+      const ch = new BroadcastChannel(channel);
+      ch.postMessage({ type: 'changed' });
+      ch.close();
+    },
+    {
+      entry,
+      db: REGISTRY_DB,
+      store: REGISTRY_STORE,
+      key: REGISTRY_KEY,
+      channel: REGISTRY_CHANNEL,
+    },
+  );
+}
+
+/** Ends the page's session on the server (its token is revoked), as an expiry would. */
+export async function expireSession(page: Page): Promise<void> {
+  await page.evaluate(
+    async ({ db, store, key }) => {
+      const conn = await new Promise<IDBDatabase>((res, rej) => {
+        const req = indexedDB.open(db, 1);
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => rej(req.error);
+      });
+      const entry = await new Promise<{ token: string }>((res, rej) => {
+        const req = conn.transaction(store).objectStore(store).get(key);
+        req.onsuccess = () => res(req.result as { token: string });
+        req.onerror = () => rej(req.error);
+      });
+      conn.close();
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${entry.token}` },
+      });
+    },
+    { db: REGISTRY_DB, store: REGISTRY_STORE, key: REGISTRY_KEY },
+  );
 }
 
 export const SYNCED = 'Synced · offline ready';

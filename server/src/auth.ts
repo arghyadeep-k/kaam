@@ -1,16 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ulid, type AuthUser, type SessionInfo } from '@kaam/shared';
-import type { Context } from 'hono';
 import { sha256hex } from './authdb';
 import type { Db } from './db';
 import { HttpError } from './http';
 import type { Hasher } from './passwords';
-import { forwarded } from './proxy';
 import type { Store } from './store';
 import type { UserStores } from './userstores';
 
-/** @deprecated Cookie name of the compatibility session cookie; Phase 2 removes the cookie. */
-export const COOKIE = 'kaam_session';
 export const REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
 export const IDLE_MS = 24 * 60 * 60 * 1000;
 /** last_seen (and with it the sliding expiry) is written at most this often. */
@@ -22,13 +18,6 @@ export function safeEqual(a: string, b: string): boolean {
   const ha = createHash('sha256').update(a).digest();
   const hb = createHash('sha256').update(b).digest();
   return timingSafeEqual(ha, hb);
-}
-
-/** X-Forwarded-Proto is only believed behind a trusted reverse proxy (KAAM_TRUST_PROXY=1). */
-export function isHttps(c: Context, trustProxy = false): boolean {
-  if (new URL(c.req.url).protocol === 'https:') return true;
-  if (!trustProxy) return false;
-  return forwarded(c, 'x-forwarded-proto') === 'https';
 }
 
 /** At most this many keys are remembered; the least recently touched are forgotten first. */
@@ -188,13 +177,6 @@ export class Accounts {
       .all(this.now()) as (UserRow & { sessions: number })[];
   }
 
-  /** The account the deprecated password-only login signs into: the oldest enabled admin. */
-  bootstrapAdmin(): UserRow | undefined {
-    return this.db
-      .prepare('SELECT * FROM users WHERE admin = 1 AND disabled = 0 ORDER BY created_at LIMIT 1')
-      .get() as UserRow | undefined;
-  }
-
   /** Creates the account, its database and its feed token. Input is already validated. */
   async createUser(a: {
     username: string;
@@ -334,14 +316,13 @@ export class Accounts {
   /**
    * Checks the password and, when right, starts a session. A missing user is checked against a
    * dummy hash so unknown and known usernames cost the same. Returns null for either failure.
-   * `username === null` is the deprecated password-only login of the cookie-era client.
    */
   async login(
-    username: string | null,
+    username: string,
     password: string,
     opts: { remember: boolean; label: string },
   ): Promise<{ token: string; user: UserRow; expiresAt: number } | null> {
-    const user = username === null ? this.bootstrapAdmin() : this.byUsername(username);
+    const user = this.byUsername(username);
     const ok = await this.hasher.verify(password, user?.pw_hash ?? this.hasher.dummy);
     // A disabled account answers exactly like a wrong password, so a correct password is not
     // confirmed to anyone who cannot see the account list (the CLI shows disabled state).

@@ -8,6 +8,7 @@ import {
   type PushResponse,
   type Stored,
 } from '@kaam/shared';
+import { AuthError } from './account';
 import { HttpStatusError, NetworkError, UnauthorizedError, type Api } from './api';
 import { setStore } from './instance';
 import { DataStore, type StoreOptions } from './store';
@@ -30,6 +31,7 @@ export async function testStore(opts: StoreOptions = {}): Promise<DataStore> {
 /** The server's behaviour, reduced to what sync needs: shared applyOp, a seq cursor and paged pulls. */
 export class FakeServer {
   instanceId = 'inst-1';
+  userId = 'user-1';
   seq = 0;
   pageSize = 1000;
   rows = new Map<string, { entity: EntityName; seq: number; stored: Stored }>();
@@ -80,7 +82,13 @@ export class FakeServer {
       ENTITY_NAMES.map((e) => [e, []]),
     ) as unknown as PullResponse['changes'];
     if (cursor > this.seq)
-      return { cursor: this.seq, instanceId: this.instanceId, reset: true, changes };
+      return {
+        cursor: this.seq,
+        instanceId: this.instanceId,
+        userId: this.userId,
+        reset: true,
+        changes,
+      };
     const rows = [...this.rows.values()]
       .filter((r) => r.seq > cursor)
       .sort((a, b) => a.seq - b.seq);
@@ -89,9 +97,15 @@ export class FakeServer {
     for (const r of page) (changes[r.entity] as unknown[]).push(r.stored.row);
     const next = more ? (page[page.length - 1]?.seq ?? cursor) : this.seq;
     return more
-      ? { cursor: next, instanceId: this.instanceId, more: true, changes }
-      : { cursor: next, instanceId: this.instanceId, changes };
+      ? { cursor: next, instanceId: this.instanceId, userId: this.userId, more: true, changes }
+      : { cursor: next, instanceId: this.instanceId, userId: this.userId, changes };
   }
+
+  /** What an engine's `login(password)` runs in tests: 'pw' signs the account back in. */
+  reauth = async (password: string): Promise<void> => {
+    if (password !== 'pw') throw new AuthError('wrong password', 401);
+    this.authed = true;
+  };
 
   api(): Api & { calls: string[] } {
     const calls: string[] = [];
@@ -126,11 +140,6 @@ export class FakeServer {
         calls.push('me');
         if (this.failWith instanceof NetworkError) throw this.failWith;
         return { authRequired: this.authRequired, authenticated: this.authed };
-      },
-      login: async (pw) => {
-        calls.push('login');
-        if (pw !== 'pw') throw new UnauthorizedError();
-        this.authed = true;
       },
       logout: async () => {
         this.authed = false;

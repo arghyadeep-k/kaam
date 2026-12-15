@@ -103,11 +103,8 @@ export interface PullResponse {
   cursor: number;
   /** Random id created once per server database; a change means a different database. */
   instanceId: string;
-  /**
-   * The account this data belongs to; a client must stop syncing if it differs from its own.
-   * Always sent by servers with accounts. Optional in the type only until the client checks it.
-   */
-  userId?: string;
+  /** The account this data belongs to; a client must stop syncing if it differs from its own. */
+  userId: string;
   /** The client's cursor is ahead of the server (database restored): do a full resync. */
   reset?: boolean;
   /** More rows remain after `cursor`; pull again from it. */

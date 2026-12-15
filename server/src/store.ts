@@ -189,7 +189,8 @@ export class Store {
   }
 
   /** One page of changes after `cursor`, ordered by seq across all tables. */
-  pull(cursor: number): PullResponse {
+  /** The route adds `userId`: a store does not know whose it is. */
+  pull(cursor: number): Omit<PullResponse, 'userId'> {
     const instanceId = this.instanceId;
     const changes = {} as PullResponse['changes'];
     for (const e of ENTITY_NAMES) (changes as Record<EntityName, unknown[]>)[e] = [];

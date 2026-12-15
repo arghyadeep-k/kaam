@@ -1,21 +1,15 @@
 import type { Context, MiddlewareHandler } from 'hono';
-import { COOKIE } from './auth';
 import { originAllowed } from './cors';
 import { forwarded } from './proxy';
 
 /**
- * Cross-site protection (Phase 2 removes the compatibility cookie, and with it the cookie rule).
- *
- * 1. A page on another site must not be able to change data through the visitor's browser by
- *    riding the session cookie: a cross-site /api request that carries the cookie and no
- *    Authorization header is refused.
- * 2. Login and sign-up must not be CSRF-able either (the victim's browser would adopt the
- *    attacker's session): a cross-site POST to them is refused unless its Origin is allowed by
- *    KAAM_CORS_ORIGINS.
+ * Cross-site protection. Authentication is by bearer token only (no cookies), so a foreign page
+ * cannot ride a session. Login and sign-up must still not be CSRF-able (the victim's browser would
+ * adopt the attacker's session): a cross-site POST to them is refused unless its Origin is allowed
+ * by KAAM_CORS_ORIGINS.
  *
  * Browsers send Sec-Fetch-Site (and Origin) with fetches. Clients that send neither (curl,
- * scripts) are not browsers and pass. Requests that authenticate with an Authorization header are
- * not affected: browsers never attach that header on their own, and CORS decides who may send it.
+ * scripts) are not browsers and pass.
  */
 
 /** The host the browser addressed: X-Forwarded-Host behind a trusted proxy, else the request URL. */
@@ -40,11 +34,6 @@ export function isCrossSite(c: Context, trustProxy: boolean): boolean {
   }
 }
 
-function carriesSessionCookie(c: Context): boolean {
-  const header = c.req.header('cookie');
-  return header !== undefined && header.split(';').some((p) => p.trim().startsWith(`${COOKIE}=`));
-}
-
 const SESSION_STARTERS = new Set(['/api/auth/login', '/api/auth/signup']);
 
 export function originGuard(opts: {
@@ -60,9 +49,6 @@ export function originGuard(opts: {
         SESSION_STARTERS.has(c.req.path) &&
         !originAllowed(opts.corsOrigins, c.req.header('origin'))
       ) {
-        return c.json({ error: 'cross-site request refused' }, 403);
-      }
-      if (crossSite && !c.req.header('authorization') && carriesSessionCookie(c)) {
         return c.json({ error: 'cross-site request refused' }, 403);
       }
     }

@@ -1,6 +1,11 @@
-import { expect, test } from './fixtures';
+import { expect, signIn, test } from './fixtures';
 
-test('installable: manifest, icons and a controlling service worker', async ({ page, server }) => {
+test('installable: manifest, icons and a controlling service worker', async ({
+  page,
+  context,
+  server,
+}) => {
+  await signIn(context, server); // the app only starts (and registers its worker) for an account
   await page.goto(server.url + '/');
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;

@@ -93,18 +93,6 @@ describe('rate limits hold under parallel requests', () => {
     expect(res.filter((r) => r.status === 201).length).toBeLessThanOrEqual(5);
     expect(res.filter((r) => r.status === 429).length).toBeGreaterThanOrEqual(15);
   });
-
-  it('the deprecated password-only login shares the admin account’s username limit', async () => {
-    const { raw } = makeServer({ trustProxy: true });
-    for (let i = 0; i < 10; i++) {
-      const r = await raw.request(
-        '/api/auth/login',
-        json({ password: 'wrong wrong wrong' }, { headers: { 'x-forwarded-for': `10.5.0.${i}` } }),
-      );
-      expect(r.status).toBe(401);
-    }
-    expect((await login(raw, 'tester', TEST_PASSWORD, '10.5.9.9')).status).toBe(429);
-  });
 });
 
 describe('RateLimiter', () => {

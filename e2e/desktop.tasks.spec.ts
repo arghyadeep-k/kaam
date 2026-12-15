@@ -1,4 +1,4 @@
-import { SYNCED, expect, test } from './fixtures';
+import { SYNCED, expect, expireSession, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 /** Opens a desktop route on a device whose data has already synced from the seeded server. */
@@ -432,14 +432,14 @@ test('details rows match the artboard rhythm: 29px rows, 40px subtask pitch, Lis
 test('the sign-in card does not cover the details panel and does not take focus', async ({
   device,
 }) => {
-  const { page, context } = await device();
+  const { page } = await device();
   await openApp(page, '/tasks');
   await page.getByRole('button', { name: 'Pay electric bill', exact: true }).click();
   const del = page
     .getByRole('complementary', { name: 'Task details' })
     .getByRole('button', { name: 'Delete', exact: true });
   await expect(del).toBeVisible();
-  await context.clearCookies();
+  await expireSession(page);
   const input = page.getByRole('textbox', { name: 'Quick add a task' });
   await input.fill('signed out add');
   await input.press('Enter');

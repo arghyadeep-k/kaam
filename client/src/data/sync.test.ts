@@ -10,7 +10,7 @@ async function setup(opts: { server?: FakeServer; store?: DataStore } = {}) {
   const store = opts.store ?? (await testStore());
   const env = fakeEnv();
   const api = server.api();
-  const engine = new SyncEngine(store, api, env);
+  const engine = new SyncEngine(store, api, env, { reauth: server.reauth });
   return { server, store, env, api, engine };
 }
 

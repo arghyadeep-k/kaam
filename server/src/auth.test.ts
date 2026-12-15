@@ -17,7 +17,6 @@ import {
 } from './testkit';
 
 const setCookie = (res: Response) => res.headers.get('set-cookie') ?? '';
-const cookieOf = (res: Response) => setCookie(res).split(';')[0] as string;
 const GOOD = 'a perfectly fine password';
 
 const login = (
@@ -263,23 +262,6 @@ describe('login', () => {
     expect((await other.app.request('/api/tasks')).status).toBe(200);
   });
 
-  it('accepts the deprecated password-only body for the bootstrap admin', async () => {
-    const s = makeServer();
-    const plain = s.addUser('plain'); // a later, non-admin account never matches
-    void plain;
-    const ok = await s.raw.request('/api/auth/login', json({ password: TEST_PASSWORD }));
-    expect(ok.status).toBe(200);
-    expect(((await ok.json()) as AuthResult).user.username).toBe('tester');
-    // legacy login remembers the session, like the old 30-day cookie
-    expect(setCookie(ok)).toMatch(/Max-Age=2592000/i);
-    expect(
-      (await s.raw.request('/api/auth/login', json({ password: 'nope nope nope' }))).status,
-    ).toBe(401);
-    // With no admin at all it is just a failed login.
-    const bare = makeBareServer();
-    expect((await bare.raw.request('/api/auth/login', json({ password: GOOD }))).status).toBe(401);
-  });
-
   it('rejects unknown fields and wrong types with 400', async () => {
     const { raw } = makeServer();
     expect((await login(raw, 'tester', TEST_PASSWORD, { extra: 1 })).status).toBe(400);
@@ -347,7 +329,6 @@ describe('session lifetime', () => {
     const res = await login(s.raw, 'tester', TEST_PASSWORD, { remember: true });
     const { token, expiresAt } = (await res.json()) as AuthResult;
     expect(expiresAt).toBe(start + REMEMBER_MS);
-    expect(setCookie(res)).toMatch(/Max-Age=2592000/i);
     const ok = async () => (await s.raw.request('/api/tasks', bearer(token))).status;
     t += 25 * 86_400_000;
     expect(await ok()).toBe(200);
@@ -410,7 +391,6 @@ describe('sessions, logout and password changes', () => {
     expect((await s.raw.request('/api/tasks', bearer(token))).status).toBe(200);
     const out = await s.raw.request('/api/auth/logout', { method: 'POST', ...bearer(token) });
     expect(out.status).toBe(200);
-    expect(setCookie(out)).toMatch(/Max-Age=0/i);
     expect((await s.raw.request('/api/tasks', bearer(token))).status).toBe(401);
     // Logging out again, or with nothing, is harmless.
     expect((await s.raw.request('/api/auth/logout', { method: 'POST' })).status).toBe(200);
@@ -731,99 +711,32 @@ describe('CORS', () => {
   });
 });
 
-describe('cookie and bearer side by side (compatibility until the client moves to tokens)', () => {
-  it('login sets the same token as an HttpOnly cookie, and either one authenticates', async () => {
-    const { raw } = makeServer();
-    const res = await login(raw, 'tester', TEST_PASSWORD, { remember: true });
+describe('no cookies', () => {
+  it('login, signup, logout and authenticated calls never set or read a cookie', async () => {
+    const s = makeServer({ signups: 'open' });
+    const res = await login(s.raw, 'tester', TEST_PASSWORD, { remember: true });
+    expect(setCookie(res)).toBe('');
     const { token } = (await res.json()) as AuthResult;
-    const sc = setCookie(res);
-    expect(sc).toMatch(/^kaam_session=/);
-    expect(cookieOf(res)).toBe(`kaam_session=${token}`);
-    expect(sc).toMatch(/HttpOnly/i);
-    expect(sc).toMatch(/SameSite=Lax/i);
-    expect(sc).toMatch(/Path=\//);
-    expect(sc).toMatch(/Max-Age=2592000/i);
-    expect(sc).not.toMatch(/Secure/i);
-
-    expect((await raw.request('/api/tasks', { headers: { cookie: cookieOf(res) } })).status).toBe(
-      200,
+    const me = await s.raw.request('/api/auth/me', bearer(token));
+    expect(setCookie(me)).toBe('');
+    expect(await me.json()).toEqual({ user: expect.objectContaining({ username: 'tester' }) });
+    const signup = await s.raw.request(
+      '/api/auth/signup',
+      json({ username: 'fresh', password: 'a long enough password' }),
     );
-    expect((await raw.request('/api/tasks', bearer(token))).status).toBe(200);
-    const me = await raw.request('/api/auth/me', { headers: { cookie: cookieOf(res) } });
-    expect(await me.json()).toMatchObject({
-      authRequired: true,
-      authenticated: true,
-      user: { username: 'tester' },
+    expect(setCookie(signup)).toBe('');
+    // A cookie carrying a valid token does not authenticate.
+    const viaCookie = await s.raw.request('/api/tasks', {
+      headers: { cookie: `kaam_session=${token}` },
     });
-    expect(
-      (await raw.request('/api/tasks', { headers: { cookie: 'kaam_session=junk' } })).status,
-    ).toBe(401);
+    expect(viaCookie.status).toBe(401);
+    const out = await s.raw.request('/api/auth/logout', { method: 'POST', ...bearer(token) });
+    expect(setCookie(out)).toBe('');
   });
 
-  it('without "remember" the cookie is a browser-session cookie', async () => {
+  it('login requires a username (the password-only body is a 400)', async () => {
     const { raw } = makeServer();
-    const sc = setCookie(await login(raw, 'tester', TEST_PASSWORD));
-    expect(sc).toMatch(/^kaam_session=/);
-    expect(sc).not.toMatch(/Max-Age/i);
-  });
-
-  it('a Bearer header wins: a bad one is a 401 even beside a valid cookie', async () => {
-    const { raw } = makeServer();
-    const cookie = cookieOf(await login(raw, 'tester', TEST_PASSWORD));
-    const res = await raw.request('/api/tasks', {
-      headers: { cookie, authorization: 'Bearer ' + 'A'.repeat(43) },
-    });
-    expect(res.status).toBe(401);
-  });
-
-  it('logout through the cookie revokes the token for bearer use as well', async () => {
-    const { raw } = makeServer();
-    const res = await login(raw, 'tester', TEST_PASSWORD);
-    const { token } = (await res.json()) as AuthResult;
-    const out = await raw.request('/api/auth/logout', {
-      method: 'POST',
-      headers: { cookie: cookieOf(res) },
-    });
-    expect(setCookie(out)).toMatch(/kaam_session=;/);
-    expect((await raw.request('/api/tasks', bearer(token))).status).toBe(401);
-  });
-
-  it('slides the cookie along with a remembered session', async () => {
-    let t = Date.UTC(2026, 11, 14);
-    const { raw } = makeServer({}, () => new Date(t));
-    const cookie = cookieOf(await login(raw, 'tester', TEST_PASSWORD, { remember: true }));
-    const soon = await raw.request('/api/tasks', { headers: { cookie } });
-    expect(setCookie(soon)).toBe('');
-    t += TOUCH_MS;
-    const later = await raw.request('/api/tasks', { headers: { cookie } });
-    expect(setCookie(later)).toMatch(/^kaam_session=.*Max-Age=2592000/i);
-  });
-
-  it('sets Secure on https, and trusts X-Forwarded-Proto only with trustProxy, from the right', async () => {
-    const { raw } = makeServer();
-    const spoof = await login(raw, 'tester', TEST_PASSWORD, {}, { 'x-forwarded-proto': 'https' });
-    expect(setCookie(spoof)).not.toMatch(/Secure/i);
-    const proxied = makeServer({ trustProxy: true });
-    const fwd = await login(
-      proxied.raw,
-      'tester',
-      TEST_PASSWORD,
-      {},
-      { 'x-forwarded-proto': 'https' },
-    );
-    expect(setCookie(fwd)).toMatch(/Secure/i);
-    const forged = await login(
-      proxied.raw,
-      'tester',
-      TEST_PASSWORD,
-      {},
-      { 'x-forwarded-proto': 'https, http' },
-    );
-    expect(setCookie(forged)).not.toMatch(/Secure/i);
-    const direct = await raw.request(
-      'https://kaam.example/api/auth/login',
-      json({ username: 'tester', password: TEST_PASSWORD }),
-    );
-    expect(setCookie(direct)).toMatch(/Secure/i);
+    const res = await raw.request('/api/auth/login', json({ password: TEST_PASSWORD }));
+    expect(res.status).toBe(400);
   });
 });
