@@ -13,16 +13,19 @@ export function TaskGroups({
   buckets,
   today,
   scroller,
+  fades,
 }: {
   buckets: Bucket[];
   today: ISODate;
   scroller: HTMLElement | null;
+  /** Completed tasks are hidden here: a lingering one fades out. */
+  fades: boolean;
 }) {
   const renderItem = useCallback(
     (v: TaskView, info: RowInfo): ReactNode => (
-      <TaskRow view={v} today={today} pos={info.pos} size={info.size} />
+      <TaskRow view={v} today={today} pos={info.pos} size={info.size} fades={fades} />
     ),
-    [today],
+    [today, fades],
   );
   if (buckets.length === 0) return null;
   return (

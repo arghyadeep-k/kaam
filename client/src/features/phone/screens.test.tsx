@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { addDays, todayISO } from '@kaam/shared';
-import { createList, createTask, saveSmartList } from '../../data';
+import { createList, createTask, saveSmartList, setDone } from '../../data';
 import { DEFAULT_FILTER } from '@kaam/shared';
 import { CalendarScreen } from './CalendarScreen';
 import { ListsScreen } from './ListsScreen';
@@ -70,12 +70,49 @@ describe('TodayScreen', () => {
     ).toBeInTheDocument();
   });
 
-  it('the checkbox toggles done and keeps the row (done today stays visible)', async () => {
+  it('the checkbox completes the task: it lingers struck through with Undo, then goes', async () => {
     const user = userEvent.setup();
     const { store } = await renderPhone(<TodayScreen />, '/today', seed);
     await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Do now' }));
     await screen.findByRole('checkbox', { name: 'Mark not done: Do now' });
     expect(store.getDataset().tasks.find((t) => t.title === 'Do now')?.done).toBe(true);
+    expect(await screen.findByText('Task completed')).toBeInTheDocument();
+    expect((await screen.findAllByRole('button', { name: 'Undo' }))[0]).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Do now')).not.toBeInTheDocument(), {
+      timeout: 3500,
+    });
+    expect(screen.getByText('Late one')).toBeInTheDocument();
+  });
+
+  it('Undo during the linger puts the task back for good', async () => {
+    const user = userEvent.setup();
+    const { store } = await renderPhone(<TodayScreen />, '/today', seed);
+    await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Do now' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Undo' }))[0] as HTMLElement);
+    await waitFor(
+      () => expect(store.getDataset().tasks.find((t) => t.title === 'Do now')?.done).toBe(false),
+      { timeout: 3000 },
+    );
+    await new Promise((r) => setTimeout(r, 2600));
+    expect(screen.getByRole('checkbox', { name: 'Mark done: Do now' })).not.toBeChecked();
+  });
+
+  it('a task completed elsewhere hides at once; with Show completed on it stays struck through', async () => {
+    const off = await renderPhone(<TodayScreen />, '/today', seed);
+    await screen.findByText('Do now');
+    await act(async () => {
+      await setDone(off.store.getDataset().tasks.find((t) => t.title === 'Do now')!.id, true);
+    });
+    await waitFor(() => expect(screen.queryByText('Do now')).not.toBeInTheDocument(), {
+      timeout: 500,
+    });
+    off.unmount();
+    const on = await renderPhone(<TodayScreen />, '/today?done=1', seed);
+    await screen.findByText('Do now');
+    await act(async () => {
+      await setDone(on.store.getDataset().tasks.find((t) => t.title === 'Do now')!.id, true);
+    });
+    expect(await screen.findByRole('checkbox', { name: 'Mark not done: Do now' })).toBeChecked();
   });
 
   it('opens the filter with the current params', async () => {

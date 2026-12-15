@@ -59,9 +59,9 @@ export function FilterScreen() {
   const lists = useLists();
   const counts = useNavCounts(today);
 
-  // The count is the number of rows "Show N tasks" will list. That includes tasks completed today,
-  // which stay visible until tomorrow unless "Show completed" widens it, the same rule as Today and
-  // Lists. This intentionally differs from the artboard's script, which counts open tasks only.
+  // The count is the number of rows "Show N tasks" will list: with "Show completed" off, every
+  // completed task is hidden (the artboard's script does the same). A task completed a moment ago
+  // in this tab still lingers in the list for about two seconds, so the count includes it briefly.
   const base = { ...filter, view: 'all' as const, search: '' };
   const views = useTaskViews(base, today);
   const n = views.length;

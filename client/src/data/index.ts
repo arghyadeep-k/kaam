@@ -1,5 +1,15 @@
 export * from './actions';
 export * from './hooks';
+export {
+  LEAVE_MS,
+  LINGER_MS,
+  cancelLinger,
+  clearLingers,
+  startLinger,
+  useLingerIds,
+  useLingerPhase,
+} from './linger';
+export type { LingerPhase } from './linger';
 export { DataProvider } from './DataProvider';
 export { describeStatus } from './statusLabel';
 export { DataStore } from './store';

@@ -2,6 +2,7 @@ import { memo, useRef, useState } from 'react';
 import { formatTime, phoneMeta, type ISODate, type TaskView } from '@kaam/shared';
 import { Checkbox, TagPill, cx } from '../../components';
 import { useTaskActions } from '../../app/useTaskActions';
+import { useLingerPhase } from '../../data';
 import { usePhoneActions } from './PhoneFrame';
 import { REVEAL_WIDTH, classifyMove, rowOffset, rowSwipeOutcome } from './swipe';
 import styles from './TaskRow.module.css';
@@ -16,6 +17,8 @@ export interface TaskRowProps {
   /** Position and count within a list, which makes the row a list item. */
   pos?: number;
   size?: number;
+  /** The list hides completed tasks, so a lingering one plays the leaving animation. */
+  fades?: boolean;
 }
 
 export function rowMeta(view: TaskView, today: ISODate, variant: 'card' | 'agenda'): string {
@@ -32,9 +35,12 @@ export const TaskRow = memo(function TaskRow({
   divider,
   pos,
   size,
+  fades,
 }: TaskRowProps) {
   const { task } = view;
   const actions = useTaskActions();
+  const phase = useLingerPhase(task.id);
+  const leaving = !!fades && phase === 'leaving';
   const { openTask } = usePhoneActions();
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -74,7 +80,12 @@ export const TaskRow = memo(function TaskRow({
 
   return (
     <div
-      className={cx(styles.row, styles[variant], divider && styles.divider)}
+      className={cx(
+        styles.row,
+        styles[variant],
+        divider && styles.divider,
+        leaving && styles.leaving,
+      )}
       data-testid="task-row"
       {...(pos !== undefined && size !== undefined
         ? { role: 'listitem', 'aria-posinset': pos, 'aria-setsize': size }

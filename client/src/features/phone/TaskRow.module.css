@@ -3,6 +3,25 @@
   overflow: hidden;
   background: var(--surface);
 }
+.leaving {
+  pointer-events: none;
+  animation: leave 200ms ease-in forwards;
+}
+@keyframes leave {
+  from {
+    opacity: 1;
+    max-height: 120px;
+  }
+  to {
+    opacity: 0;
+    max-height: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .leaving {
+    animation: none;
+  }
+}
 .divider {
   border-top: 1px solid var(--divider);
 }

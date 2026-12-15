@@ -68,9 +68,9 @@ function TasksInner() {
   const tags = useTags();
   const taskActions = useTaskActions();
 
-  const views = useTaskViews(filter, today);
+  const views = useTaskViews(filter, today, sel);
   const baseFilter = useMemo(() => ({ ...filter, tagIds: [] }), [filter]);
-  const base = useTaskViews(baseFilter, today);
+  const base = useTaskViews(baseFilter, today, sel);
   // Rows inside a group stay in time order (see sortViews): the group is a day, the order is the day's.
   const groups = useMemo(() => bucketize(views, today), [views, today]);
   const selView = useTaskView(sel);
@@ -256,9 +256,10 @@ function TasksInner() {
         pos={info.pos}
         size={info.size}
         actions={rowActions}
+        fades={!filter.showDone}
       />
     ),
-    [today, sel, flashId, tabId, rowActions],
+    [today, sel, flashId, tabId, rowActions, filter.showDone],
   );
 
   const aside = sel ? (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   buildViews,
   matchesFilter,
@@ -21,6 +21,7 @@ import {
 } from '@kaam/shared';
 import { useData } from './context';
 import type { ServerSettings } from './db';
+import { useLingerIds } from './linger';
 import type { DataStore, FullStatus } from './store';
 
 function useStoreSelector<T>(select: (s: DataStore) => T): T {
@@ -144,9 +145,18 @@ export function allViews(ds: Dataset): TaskView[] {
   return result;
 }
 
-/** Tasks matching `filter` for `today`, sorted by due date/time. Stable while nothing relevant changes. */
-export function useTaskViews(filter: TaskFilter, today: ISODate): TaskView[] {
-  const key = JSON.stringify(filter) + '|' + today;
+/**
+ * Tasks matching `filter` for `today`, sorted by due date/time. Stable while nothing relevant changes.
+ * With "Show completed" off, completed tasks still listed are the ones lingering after a local
+ * check-off (see linger.ts) and `keepId`, the task open in the details panel.
+ */
+export function useTaskViews(filter: TaskFilter, today: ISODate, keepId?: ID | null): TaskView[] {
+  const lingering = useLingerIds();
+  const keep = useMemo<ReadonlySet<ID> | undefined>(() => {
+    if (!keepId) return lingering.size > 0 ? lingering : undefined;
+    return lingering.has(keepId) ? lingering : new Set([...lingering, keepId]);
+  }, [lingering, keepId]);
+  const key = JSON.stringify(filter) + '|' + today + '|' + (keep ? [...keep].sort().join(',') : '');
   const memo = useRef<{
     views: TaskView[];
     smart: SmartList[];
@@ -160,7 +170,7 @@ export function useTaskViews(filter: TaskFilter, today: ISODate): TaskView[] {
     if (m && m.views === views && m.key === key && m.smart === ds.smartLists) return m.out;
     const live = ds.smartLists;
     const lookup = (id: ID) => live.find((x) => x.id === id)?.filter;
-    const out = sortViews(views.filter((v) => matchesFilter(v, filter, today, lookup)));
+    const out = sortViews(views.filter((v) => matchesFilter(v, filter, today, lookup, keep)));
     // Keep the previous array when the visible rows are the same objects in the same order.
     const same = m && m.out.length === out.length && m.out.every((v, i) => v === out[i]);
     const result = same && m ? m.out : out;

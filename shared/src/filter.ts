@@ -1,5 +1,5 @@
 import { effectiveListId, INBOX_LIST_ID, INBOX_NAME, virtualInbox } from './builtins';
-import { addDays, compareISODate, parseISODate, toISODate } from './isoDate';
+import { addDays, compareISODate, parseISODate } from './isoDate';
 import { monthDay, shortDate } from './dates';
 import type {
   DueFilter,
@@ -119,13 +119,14 @@ export function buildViews(ds: Dataset): TaskView[] {
   return out;
 }
 
-export function isVisibleDone(t: Task, today: ISODate, showDone: boolean): boolean {
+/**
+ * Whether a task passes the "Show completed" switch: open tasks always, completed ones only when the
+ * switch is on or the id is in `keep` (a task that is lingering after being checked off, or the one
+ * open in the details panel). No date rule: a completed task is hidden whenever the switch is off.
+ */
+export function isVisibleDone(t: Task, showDone: boolean, keep?: ReadonlySet<ID>): boolean {
   if (!t.done) return true;
-  if (showDone) return true;
-  if (!t.doneAt) return false;
-  const dt = new Date(t.doneAt);
-  if (Number.isNaN(dt.getTime())) return false;
-  return toISODate(dt) === today;
+  return showDone || !!keep?.has(t.id);
 }
 
 /** The id of the task's effective list. */
@@ -139,6 +140,7 @@ function matchesBaseView(
   today: ISODate,
   smart: SmartLookup | undefined,
   nested: boolean,
+  keep?: ReadonlySet<ID>,
 ): boolean {
   if (view === 'all') return true;
   const due = v.task.dueDate;
@@ -152,7 +154,7 @@ function matchesBaseView(
   if (nested) return false;
   const f = smart?.(view.smart);
   if (!f) return false;
-  return matchesCriteria(v, f, today, smart, true);
+  return matchesCriteria(v, f, today, smart, true, keep);
 }
 
 export function matchesView(
@@ -192,8 +194,9 @@ function matchesCriteria(
   today: ISODate,
   smart: SmartLookup | undefined,
   nested: boolean,
+  keep?: ReadonlySet<ID>,
 ): boolean {
-  if (!matchesBaseView(v, f.view, today, smart, nested)) return false;
+  if (!matchesBaseView(v, f.view, today, smart, nested, keep)) return false;
   if (f.tagIds.length > 0) {
     const has = (id: ID) => v.tagIds.includes(id);
     if (!(f.mode === 'all' ? f.tagIds.every(has) : f.tagIds.some(has))) return false;
@@ -201,7 +204,7 @@ function matchesCriteria(
   if (f.listIds.length > 0 && !f.listIds.includes(viewListId(v))) return false;
   if (!matchesDue(f.due, v.task.dueDate, today)) return false;
   if (!matchesSearch(v, f.search)) return false;
-  return isVisibleDone(v.task, today, f.showDone);
+  return isVisibleDone(v.task, f.showDone, keep);
 }
 
 export function matchesFilter(
@@ -209,8 +212,10 @@ export function matchesFilter(
   f: TaskFilter,
   today: ISODate,
   smart?: SmartLookup,
+  /** Completed tasks to show even when "Show completed" is off (see isVisibleDone). */
+  keep?: ReadonlySet<ID>,
 ): boolean {
-  return matchesCriteria(v, f, today, smart, false);
+  return matchesCriteria(v, f, today, smart, false, keep);
 }
 
 /**

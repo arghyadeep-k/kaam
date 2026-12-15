@@ -238,7 +238,7 @@ function ViewScreen({ view }: { view: Exclude<ViewKey, string> }) {
         <h1 className={cx(phone.h1, phone.h1Sm, styles.viewTitle)}>{title}</h1>
       </header>
       <div ref={setScroller} className={phone.main}>
-        <TaskGroups buckets={buckets} today={today} scroller={scroller} />
+        <TaskGroups buckets={buckets} today={today} scroller={scroller} fades />
         {buckets.length === 0 && (
           <EmptyResults title="Nothing here" body="Tasks in this list will show up here." />
         )}
@@ -279,7 +279,7 @@ function FilteredScreen() {
         </Button>
       </div>
       <div ref={setScroller} className={phone.main}>
-        <TaskGroups buckets={buckets} today={today} scroller={scroller} />
+        <TaskGroups buckets={buckets} today={today} scroller={scroller} fades={!filter.showDone} />
         {buckets.length === 0 && (
           <EmptyResults
             title="Nothing matches this filter"

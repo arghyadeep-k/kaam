@@ -1,6 +1,7 @@
 import { memo, type KeyboardEvent } from 'react';
 import { dueLabel, type ID, type ISODate, type TaskView } from '@kaam/shared';
 import { Checkbox, TagPill, cx } from '../../components';
+import { useLingerPhase } from '../../data';
 import styles from './TaskRow.module.css';
 
 /** Callbacks shared by every row. Keep this object stable so memoised rows do not re-render. */
@@ -29,6 +30,8 @@ export interface TaskRowProps {
   pos: number;
   size: number;
   actions: RowActions;
+  /** The list hides completed tasks, so a lingering one plays the leaving animation. */
+  fades?: boolean;
 }
 
 /** Keyboard handling for one row; exported for tests. */
@@ -72,9 +75,21 @@ export function rowKeyDown(e: KeyboardEvent<HTMLElement>, view: TaskView, action
   }
 }
 
-function TaskRowImpl({ view, today, selected, flash, tabStop, pos, size, actions }: TaskRowProps) {
+function TaskRowImpl({
+  view,
+  today,
+  selected,
+  flash,
+  tabStop,
+  pos,
+  size,
+  actions,
+  fades,
+}: TaskRowProps) {
   const { task } = view;
   const isToday = task.dueDate === today && !task.done;
+  const phase = useLingerPhase(task.id);
+  const leaving = !!fades && phase === 'leaving';
   return (
     // The row handles keys for the controls inside it; the controls themselves are real buttons.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -84,7 +99,12 @@ function TaskRowImpl({ view, today, selected, flash, tabStop, pos, size, actions
       aria-setsize={size}
       data-task-id={task.id}
       aria-current={selected ? 'true' : undefined}
-      className={cx(styles.row, selected && styles.selected, flash && styles.flash)}
+      className={cx(
+        styles.row,
+        selected && styles.selected,
+        flash && styles.flash,
+        leaving && styles.leaving,
+      )}
       onKeyDown={(e) => rowKeyDown(e, view, actions)}
       onFocus={() => actions.activate(task.id)}
     >

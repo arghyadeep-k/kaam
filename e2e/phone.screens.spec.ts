@@ -217,6 +217,20 @@ test('Today: a real touch swipe right toggles done', async ({ phone, server }) =
   expect(t.done).toBe(true);
 });
 
+test('Today: a completed task lingers struck through, then goes; Show completed brings it back', async ({
+  phone,
+}) => {
+  const { page } = await phone();
+  const title = 'Oat milk, coffee beans, eggs';
+  const row = rowOf(page, title);
+  await row.getByRole('checkbox', { name: `Mark done: ${title}` }).click();
+  await expect(row.getByRole('checkbox', { name: `Mark not done: ${title}` })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Task completed' })).toBeVisible();
+  await expect(rows(page).filter({ hasText: title })).toHaveCount(0, { timeout: 4000 });
+  await page.goto('/today?done=1');
+  await expect(row.getByRole('checkbox', { name: `Mark not done: ${title}` })).toBeVisible();
+});
+
 test('Today: a swipe right offers Undo, like desktop', async ({ phone }) => {
   const { page, context } = await phone();
   const title = 'Oat milk, coffee beans, eggs';

@@ -219,13 +219,33 @@ describe('isVisibleDone', () => {
   const done = ds.tasks.find((t) => t.id === taskId(3));
   const old = ds.tasks.find((t) => t.id === taskId(16));
   const open = ds.tasks.find((t) => t.id === taskId(1));
-  it('open tasks always; done only if showDone or done today', () => {
-    expect(isVisibleDone(open!, TODAY, false)).toBe(true);
-    expect(isVisibleDone(done!, TODAY, false)).toBe(true); // done today, stays in place
-    expect(isVisibleDone(done!, '2026-12-15', false)).toBe(false); // gone tomorrow
-    expect(isVisibleDone(old!, TODAY, false)).toBe(false);
-    expect(isVisibleDone(old!, TODAY, true)).toBe(true);
-    expect(isVisibleDone({ ...old!, doneAt: null }, TODAY, false)).toBe(false);
+  it('open tasks always; done only when showDone (or kept), whatever the completion date', () => {
+    expect(isVisibleDone(open!, false)).toBe(true);
+    expect(done!.done).toBe(true);
+    expect(done!.doneAt).not.toBeNull(); // completed today: no longer special
+    expect(isVisibleDone(done!, false)).toBe(false);
+    expect(isVisibleDone(old!, false)).toBe(false);
+    expect(isVisibleDone({ ...old!, doneAt: null }, false)).toBe(false);
+    expect(isVisibleDone(done!, true)).toBe(true);
+    expect(isVisibleDone(old!, true)).toBe(true);
+  });
+  it('keep ids keep a done task visible with the switch off, and only those', () => {
+    const keep = new Set([done!.id]);
+    expect(isVisibleDone(done!, false, keep)).toBe(true);
+    expect(isVisibleDone(old!, false, keep)).toBe(false);
+    expect(isVisibleDone(open!, false, keep)).toBe(true);
+  });
+  it('matchesFilter: done hidden with the switch off, shown with it on, kept by keep ids', () => {
+    const v = views.find((x) => x.task.id === taskId(3))!;
+    expect(matchesFilter(v, f({ showDone: false }), TODAY)).toBe(false);
+    expect(matchesFilter(v, f({ showDone: true }), TODAY)).toBe(true);
+    expect(matchesFilter(v, f({ showDone: false }), TODAY, undefined, new Set([v.task.id]))).toBe(
+      true,
+    );
+    // Keeping a task never bypasses the other criteria.
+    expect(
+      matchesFilter(v, f({ search: 'zzz-nothing' }), TODAY, undefined, new Set([v.task.id])),
+    ).toBe(false);
   });
 });
 
@@ -273,22 +293,22 @@ describe('design numbers: desktop nav counts', () => {
 
   it('desktop summary text', () => {
     const base = views.filter((v) => matchesFilter(v, DEFAULT_FILTER, TODAY));
-    expect(base).toHaveLength(15); // 15 visible: task 3 is done today and stays; 16-18 hidden
+    expect(base).toHaveLength(14); // 14 open tasks; every done task (3, 16-18) is hidden
     const openN = base.filter((v) => !v.task.done).length;
-    expect(summaryText(base.length, base.length, openN, [], 'any')).toBe('15 tasks · 14 open');
+    expect(summaryText(base.length, base.length, openN, [], 'any')).toBe('14 tasks · 14 open');
     // Design: tag filter homelab + urgent, "any": shown = tasks having either.
     const sel = ['homelab', 'urgent'];
     const f2 = f({ tagIds: sel.map(tagId) });
     const shown = base.filter((v) => matchesFilter(v, f2, TODAY));
-    const artShown = art.filter((t) => sel.some((k) => t.tags.includes(k as never)));
+    const artShown = art.filter(open).filter((t) => sel.some((k) => t.tags.includes(k as never)));
     expect(shown).toHaveLength(artShown.length);
     expect(summaryText(shown.length, base.length, openN, sel, 'any')).toBe(
-      `Showing ${artShown.length} of 15 tasks tagged #homelab or #urgent`,
+      `Showing ${artShown.length} of 14 tasks tagged #homelab or #urgent`,
     );
     const f3 = f({ tagIds: sel.map(tagId), mode: 'all' });
     expect(base.filter((v) => matchesFilter(v, f3, TODAY))).toHaveLength(1);
-    expect(summaryText(1, 15, 14, sel, 'all')).toBe(
-      'Showing 1 of 15 tasks tagged #homelab and #urgent',
+    expect(summaryText(1, 14, 14, sel, 'all')).toBe(
+      'Showing 1 of 14 tasks tagged #homelab and #urgent',
     );
   });
 
@@ -302,14 +322,14 @@ describe('design numbers: desktop nav counts', () => {
     const base = sortViews(views.filter((v) => matchesFilter(v, DEFAULT_FILTER, TODAY)));
     const b = bucketize(base, TODAY);
     expect(b.map((x) => [x.key, x.label, x.sub, x.items.length])).toEqual([
-      ['today', 'Today', 'Mon, Dec 14', 4],
+      ['today', 'Today', 'Mon, Dec 14', 3],
       ['tomorrow', 'Tomorrow', 'Tue, Dec 15', 2],
       ['thisWeek', 'This week', 'Dec 16 to 20', 4],
       ['later', 'Later', 'After Dec 20', 3],
       ['noDate', 'No date', 'Someday', 2],
     ]);
     // Same grouping as the artboard's day predicates.
-    const art = DESIGN_TASKS.filter((t) => t.id <= 15);
+    const art = DESIGN_TASKS.filter((t) => t.id <= 15 && !t.done);
     expect(b[0]?.items.length).toBe(art.filter((t) => t.day === 14).length);
     expect(b[2]?.items.length).toBe(
       art.filter((t) => t.day !== null && t.day >= 16 && t.day <= 20).length,
@@ -379,9 +399,9 @@ describe('design numbers: phone filter "Show N tasks"', () => {
     expect(mine(s)).toBe(4);
   });
 
-  // Combos where the done-today task 3 (work, urgent) is not involved: exact match.
+  // With the switch off both hide every done task, so the counts match the artboard exactly.
   const exact: [string, State, number][] = [
-    ['no filters', base, 14 + 1],
+    ['no filters', base, 14],
     ['homelab+errands any', { ...base, tags: ['homelab', 'errands'] }, 7],
     ['home+bills all', { ...base, tags: ['home', 'bills'], mode: 'all' }, 1],
     ['homelab + list Homelab', { ...base, tags: ['homelab'], lists: ['Homelab'] }, 4],
@@ -394,13 +414,8 @@ describe('design numbers: phone filter "Show N tasks"', () => {
     ['due week, Personal', { ...base, lists: ['Personal'], due: 'week' }, 3],
   ];
   it.each(exact)('%s', (_n, s, expectedMine) => {
-    // The artboard hides every done task; mine also keeps done-today ones, so
-    // compare against the artboard only when task 3 cannot match.
-    const art = artCount(s, rows15, (t) => !!t.done);
     expect(mine(s)).toBe(expectedMine);
-    const task3Matches =
-      artCount(s, [DESIGN_TASKS[2] as (typeof DESIGN_TASKS)[number]], () => false) === 1;
-    expect(mine(s)).toBe(art + (task3Matches ? 1 : 0));
+    expect(mine(s)).toBe(artCount(s, rows15, (t) => !!t.done));
   });
 
   it('showDone=true matches the artboard formulas over all 18 tasks', () => {
@@ -417,10 +432,10 @@ describe('design numbers: phone filter "Show N tasks"', () => {
     expect(mine({ ...base, showDone: true, tags: ['work'] })).toBe(3);
   });
 
-  it('DISCREPANCY: the artboard hides task 3 (done today) from the count; the rule keeps it', () => {
+  it('a task completed today (task 3) is hidden from the count like any other done task', () => {
     const s = { ...base, tags: ['work'] };
     expect(artCount(s, rows15, (t) => !!t.done)).toBe(1); // artboard "Show 1 task"
-    expect(mine(s)).toBe(2); // rule: done-today stays in place
+    expect(mine(s)).toBe(1);
   });
 });
 
@@ -458,11 +473,11 @@ describe('matchesView / matchesFilter', () => {
   it('search is case-insensitive over title, notes, tag names and list name; trimmed', () => {
     const run = (q: string) =>
       views.filter((v) => matchesFilter(v, f({ search: q }), TODAY)).length;
-    expect(run('')).toBe(15);
-    expect(run('   ')).toBe(15);
+    expect(run('')).toBe(14);
+    expect(run('   ')).toBe(14);
     expect(run('  TLS ')).toBe(1);
     expect(run('dns')).toBe(2); // task 1 notes ("DNS challenge") + task 15 title
-    expect(run('urgent')).toBe(2); // tag name (task 3 done today stays)
+    expect(run('urgent')).toBe(1); // tag name (task 3 is done, so hidden)
     expect(run('groceries')).toBe(1); // list name
     expect(run('zzz')).toBe(0);
   });
@@ -470,9 +485,9 @@ describe('matchesView / matchesFilter', () => {
   it('due filter', () => {
     const run = (due: TaskFilter['due']) =>
       views.filter((v) => matchesFilter(v, f({ due }), TODAY)).length;
-    expect(run('any')).toBe(15);
-    expect(run('today')).toBe(4);
-    expect(run('week')).toBe(4 + 2 + 4);
+    expect(run('any')).toBe(14);
+    expect(run('today')).toBe(3);
+    expect(run('week')).toBe(3 + 2 + 4);
     expect(run('none')).toBe(2);
   });
 

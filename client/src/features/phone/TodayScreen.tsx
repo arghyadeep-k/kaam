@@ -68,7 +68,7 @@ export function TodayScreen() {
       </div>
 
       <div ref={setScroller} className={styles.main}>
-        <TaskGroups buckets={buckets} today={today} scroller={scroller} />
+        <TaskGroups buckets={buckets} today={today} scroller={scroller} fades={!filter.showDone} />
         {buckets.length === 0 &&
           (active ? (
             <EmptyState

@@ -143,6 +143,36 @@ test('complete a task and undo it', async ({ device }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Undone' })).toBeVisible();
 });
 
+test('Show completed off: a completed task lingers struck through, then goes; on, it is back', async ({
+  device,
+}) => {
+  const { page } = await device();
+  await openApp(page, '/tasks');
+  const title = 'Pick up dry cleaning';
+  const row = taskRow(page, title);
+  await expect(page.getByRole('checkbox', { name: 'Show completed' })).not.toBeChecked();
+  await row.getByRole('checkbox', { name: `Mark done: ${title}` }).click();
+  // Still there, struck through, with an Undo toast.
+  await expect(row.getByRole('checkbox', { name: `Mark not done: ${title}` })).toBeChecked();
+  await expect(row.getByRole('button', { name: title, exact: true })).toHaveCSS(
+    'text-decoration-line',
+    'line-through',
+  );
+  await expect(page.getByRole('status').filter({ hasText: 'Task completed' })).toBeVisible();
+  // Gone after about two seconds.
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveCount(0, { timeout: 4000 });
+  // Switch it on: the completed task is back, struck through.
+  await page.getByRole('checkbox', { name: 'Show completed' }).click();
+  await expect(page).toHaveURL(/done=1/);
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('checkbox', { name: `Mark not done: ${title}` })).toBeChecked();
+  await expect(row.getByRole('button', { name: title, exact: true })).toHaveCSS(
+    'text-decoration-line',
+    'line-through',
+  );
+});
+
 test('delete asks first and Undo brings the task back', async ({ device }) => {
   const { page } = await device();
   await openApp(page, '/tasks');

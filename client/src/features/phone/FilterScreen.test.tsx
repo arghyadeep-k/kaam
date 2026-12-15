@@ -23,8 +23,8 @@ async function seed() {
 describe('FilterScreen', () => {
   it('shows a live count that follows the filter, with the singular label', async () => {
     await renderPhone(<FilterScreen />, '/filter', seed);
-    // Done today stays visible by our rule: 3 homelab + 1 home + 1 done-today homelab = 5 total.
-    await screen.findByRole('button', { name: 'Show 5 tasks' });
+    // Completed tasks are hidden, even one done today: 3 homelab + 1 home = 4 total.
+    await screen.findByRole('button', { name: 'Show 4 tasks' });
     await userEvent.click(screen.getByRole('button', { name: /^#home \d+$/ }));
     await screen.findByRole('button', { name: 'Show 1 task' });
     expect(screen.getByRole('button', { name: /^#home \d+$/ })).toHaveAttribute(
