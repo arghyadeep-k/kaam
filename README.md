@@ -23,12 +23,13 @@ Open http://localhost:8787 and sign in. Data lives in the `kaam-data` Docker vol
 
 ## Run without Docker
 
-Needs Node 22. `better-sqlite3` ships prebuilt binaries for Linux (x64, arm64), macOS and Windows, so no compiler is needed.
+Needs Node 22, plus `python3` and `make` for `better-sqlite3`'s install step. It ships prebuilt binaries for Linux (x64, arm64), macOS and Windows, so no C++ compiler is needed.
 
 ```sh
 npm ci
 npm run build
-KAAM_DB="$PWD/data/kaam.db" KAAM_PASSWORD='your password' npm start -w @kaam/server
+export KAAM_DB="$PWD/data/kaam.db"   # the backup command below reads it too
+KAAM_PASSWORD='your password' npm start -w @kaam/server
 ```
 
 The server listens on `0.0.0.0:8787`, stores data in the file named by `KAAM_DB` and serves the built client from `client/dist`.

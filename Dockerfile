@@ -6,12 +6,19 @@
 ARG NODE_IMAGE=node:22-bookworm-slim
 
 # better-sqlite3 ships prebuilt binaries inside its npm package (prebuilds/: linux x64 and arm64, glibc
-# and musl), has no install script and never compiles, so no C++ toolchain is needed in any stage.
-# On other CPU architectures `npm ci` would still succeed but the server could not load the database.
+# and musl), so nothing is compiled. Its install step still runs `node-gyp rebuild`, which needs
+# python3 and make (and fetches Node headers) even when every target is a no-op, so the two install
+# stages have them. The runtime stage does not. Other CPU architectures are not supported.
+
+# ---- deps-base: python3 and make for better-sqlite3's install step ----
+FROM ${NODE_IMAGE} AS deps-base
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
 
 # ---- build: all dependencies, then build shared, client and server ----
-FROM ${NODE_IMAGE} AS build
-WORKDIR /app
+FROM deps-base AS build
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
@@ -21,8 +28,7 @@ COPY . .
 RUN npm run build
 
 # ---- prod-deps: only what the server needs at run time (the client is static files) ----
-FROM ${NODE_IMAGE} AS prod-deps
-WORKDIR /app
+FROM deps-base AS prod-deps
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
