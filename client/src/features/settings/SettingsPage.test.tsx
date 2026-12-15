@@ -1,12 +1,16 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../app/ThemeProvider';
 import { createTask } from '../../data';
 import { DataProvider } from '../../data/DataProvider';
 import { testStore } from '../../data/testkit';
 import { SettingsPage, backupJson } from './SettingsPage';
+
+vi.mock('../../data/account', async () =>
+  (await import('../../test-stubs/fakeAccount')).fakeAccountModule(),
+);
 
 describe('SettingsPage', () => {
   it('switches the theme and shows pending changes', async () => {
@@ -57,6 +61,26 @@ describe('SettingsPage', () => {
     for (const name of ['Appearance', 'Server', 'Calendar feed', 'Data', 'About']) {
       expect(within(main).getByRole('region', { name })).toBeInTheDocument();
     }
+    document.documentElement.removeAttribute('data-theme');
+    localStorage.clear();
+  });
+
+  it('has an Account section and shows the server and username under the title', async () => {
+    const store = await testStore();
+    const router = createMemoryRouter([{ path: '*', element: <SettingsPage /> }], {
+      initialEntries: ['/settings'],
+    });
+    render(
+      <DataProvider store={store}>
+        <ThemeProvider>
+          <RouterProvider router={router} />
+        </ThemeProvider>
+      </DataProvider>,
+    );
+    const main = screen.getByRole('main');
+    expect(within(main).getByRole('region', { name: 'Account' })).toBeInTheDocument();
+    expect(within(main).getByRole('region', { name: 'Delete account' })).toBeInTheDocument();
+    expect(within(main).getByTestId('account-line')).toHaveTextContent('Home server · arghya');
     document.documentElement.removeAttribute('data-theme');
     localStorage.clear();
   });

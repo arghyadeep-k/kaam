@@ -32,11 +32,16 @@
   flex-direction: column;
 }
 .host {
+  color: inherit;
+  text-decoration: none;
   font-size: 13px;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.host:hover {
+  text-decoration: underline;
 }
 .status {
   display: flex;

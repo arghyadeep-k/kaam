@@ -43,6 +43,20 @@ export default defineConfig({
       use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
     },
     {
+      // Account flows against real servers (sign up, log in, picker, logout).
+      name: 'auth-e2e',
+      testMatch: 'auth.flows.spec.ts',
+      timeout: 90_000,
+      use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
+    },
+    {
+      // Auth screens with a fake account module: screenshots and axe (own Vite server per worker).
+      name: 'auth-harness',
+      testMatch: ['auth.shots.spec.ts', 'auth.a11y.spec.ts'],
+      timeout: 180_000,
+      use: { browserName: 'chromium' },
+    },
+    {
       // The phone screens against the production server and built PWA, 390x844 with touch.
       name: 'phone-e2e',
       testMatch: 'phone.*.spec.ts',

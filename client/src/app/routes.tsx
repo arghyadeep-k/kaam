@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { createBrowserRouter, Navigate, Outlet, useLocation, type RouteObject } from 'react-router';
+import { createBrowserRouter, Navigate, useLocation, type RouteObject } from 'react-router';
+import { AccountGate, SignedInAuthRoute } from './AccountGate';
 import { layoutRedirect } from './layoutRedirect';
 import { useIsPhone } from './useMediaQuery';
 import { TasksPage } from '../features/desktop/TasksPage';
@@ -61,12 +62,14 @@ function Screen({ desktop, phone }: ScreenProps) {
 
 export const routes: RouteObject[] = [
   {
-    element: <Outlet />,
+    element: <AccountGate />,
     children: [
       {
         path: '/',
         element: <Screen />,
       },
+      { path: '/login', element: <SignedInAuthRoute page="login" /> },
+      { path: '/signup', element: <SignedInAuthRoute page="signup" /> },
       {
         path: '/tasks',
         element: <Screen desktop={<TasksPage />} />,

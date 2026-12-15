@@ -1,0 +1,134 @@
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.sub {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.submit {
+  width: 100%;
+  height: 50px;
+  margin-top: 4px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.cross {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text2);
+}
+.link {
+  font-weight: 600;
+  color: var(--accent-link);
+  text-decoration: none;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.textButton {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-link);
+  cursor: pointer;
+}
+.note {
+  margin: 2px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sel);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--accent-text);
+}
+.banner {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--input);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text2);
+}
+.summary:empty {
+  display: none;
+}
+.summaryText {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--danger);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--danger);
+}
+.remember {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--text2);
+  cursor: pointer;
+}
+.remember input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.closed {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.closed p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.outlineLink {
+  align-self: flex-start;
+  height: 44px;
+  padding: 0 18px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.outlineLink:hover {
+  background: var(--pill);
+}

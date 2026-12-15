@@ -1,12 +1,16 @@
 import { useEffect } from 'react';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_FILTER } from '@kaam/shared';
 import { createTag, createTask } from '../data';
 import { TasksPage } from '../features/desktop/TasksPage';
 import { renderDesktop } from '../features/desktop/testUtils';
 import { isFilterActive, useUrlFilter } from './useUrlFilter';
+
+vi.mock('../data/account', async () =>
+  (await import('../test-stubs/fakeAccount')).fakeAccountModule(),
+);
 
 const holder: { current: ReturnType<typeof useUrlFilter> | null } = { current: null };
 const api = () => holder.current as ReturnType<typeof useUrlFilter>;

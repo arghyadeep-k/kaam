@@ -1,52 +1,33 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { todayISO } from '@kaam/shared';
 import {
   Button,
-  Card,
   ConfirmHost,
   FeedUrlField,
   Icon,
   Segmented,
+  SyncDot,
   ToastRegion,
   buildFeedUrl,
   confirm,
   showToast,
   useFeedNote,
 } from '../../components';
-import { SyncStatus, useServerName } from '../../app/SyncStatus';
+import { SyncStatus, useAccountLine } from '../../app/SyncStatus';
 import { useTheme, type ThemeSetting } from '../../app/ThemeProvider';
 import {
-  createApi,
-  logout,
+  describeStatus,
   rotateFeedToken,
   useDataset,
   useSettings,
   useSyncActions,
   useSyncStatus,
 } from '../../data';
+import { useAccount } from '../../data/account';
+import { AccountSection } from './AccountSection';
+import { Row, Section } from './parts';
 import styles from './SettingsPage.module.css';
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className={styles.section} aria-labelledby={id}>
-      <h2 id={id} className={styles.h2}>
-        {title}
-      </h2>
-      <Card className={styles.card}>{children}</Card>
-    </section>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className={styles.row}>
-      <div className={styles.label}>{label}</div>
-      <div className={styles.value}>{children}</div>
-    </div>
-  );
-}
 
 const THEMES: { value: ThemeSetting; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -75,23 +56,24 @@ export function backupJson(ds: ReturnType<typeof useDataset>, now: Date = new Da
 
 function SettingsInner() {
   const { setting, setSetting } = useTheme();
-  const serverName = useServerName();
+  const { serverName, username } = useAccountLine();
+  const account = useAccount();
   const settings = useSettings();
   const status = useSyncStatus();
   const ds = useDataset();
   const { syncNow } = useSyncActions();
-  const [authRequired, setAuthRequired] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const note = useFeedNote();
   const offline = status.state === 'offline';
-  const feed = buildFeedUrl(location.origin, settings, [], 'any');
+  const feed = buildFeedUrl(
+    account.status === 'signed-in' ? account.account.serverUrl : location.origin,
+    settings,
+    [],
+    'any',
+  );
 
   useEffect(() => {
     let live = true;
-    createApi()
-      .me()
-      .then((m) => live && setAuthRequired(m.authRequired))
-      .catch(() => undefined);
     fetch('/api/health')
       .then((r) => (r.ok ? r.json() : null))
       .then((h: { version?: string } | null) => live && h?.version && setVersion(h.version))
@@ -142,6 +124,12 @@ function SettingsInner() {
           Back
         </Link>
         <h1 className={styles.h1}>Settings</h1>
+        {username && (
+          <p className={styles.accountLine} data-testid="account-line">
+            <SyncDot status={describeStatus(status).dot} />
+            {serverName} · {username}
+          </p>
+        )}
       </header>
 
       <Section title="Appearance">
@@ -186,18 +174,7 @@ function SettingsInner() {
         </div>
       </Section>
 
-      {authRequired && (
-        <Section title="Account">
-          <div className={styles.actions}>
-            <Button variant="outlineSoft" size="sm" onClick={() => void logout()}>
-              Sign out
-            </Button>
-          </div>
-          <p className={styles.note}>
-            Changes made while signed out stay on this device and sync after you sign in.
-          </p>
-        </Section>
-      )}
+      <AccountSection />
 
       <Section title="Data">
         <Row label="Waiting to sync">
