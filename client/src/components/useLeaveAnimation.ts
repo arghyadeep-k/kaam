@@ -16,7 +16,17 @@ export function useLeaveAnimation(ref: RefObject<HTMLElement | null>, leaving: b
     const a = el.animate(
       [
         { opacity: 1, maxHeight: `${h}px` },
-        { opacity: 0, maxHeight: '0px', minHeight: '0px' },
+        {
+          opacity: 0,
+          maxHeight: '0px',
+          minHeight: '0px',
+          marginTop: '0px',
+          marginBottom: '0px',
+          paddingTop: '0px',
+          paddingBottom: '0px',
+          borderTopWidth: '0px',
+          borderBottomWidth: '0px',
+        },
       ],
       { duration: DURATION_MS, easing: 'ease-in', fill: 'forwards' },
     );

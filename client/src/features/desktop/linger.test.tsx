@@ -43,7 +43,7 @@ describe('completing a task with "Show completed" off', () => {
     await screen.findByRole('button', { name: 'Finish me' });
     await user.click(screen.getByRole('checkbox', { name: 'Mark done: Finish me' }));
     const title = await screen.findByRole('button', { name: 'Finish me' });
-    expect(screen.getByRole('checkbox', { name: 'Mark not done: Finish me' })).toBeChecked();
+    expect(await screen.findByRole('checkbox', { name: 'Mark not done: Finish me' })).toBeChecked();
     expect(title.className).toMatch(/done/);
     expect((await screen.findAllByText('Task completed')).length).toBeGreaterThan(0);
     expect((await screen.findAllByRole('button', { name: 'Undo' }))[0]).toBeInTheDocument();
@@ -58,6 +58,9 @@ describe('completing a task with "Show completed" off', () => {
     const { store, ids } = await setup();
     await screen.findByRole('button', { name: 'Finish me' });
     await user.click(screen.getByRole('checkbox', { name: 'Mark done: Finish me' }));
+    await waitFor(() =>
+      expect(store.getDataset().tasks.find((t) => t.id === ids[1])?.done).toBe(true),
+    );
     await user.click((await screen.findAllByRole('button', { name: 'Undo' }))[0] as HTMLElement);
     await waitFor(
       () => expect(store.getDataset().tasks.find((t) => t.id === ids[1])?.done).toBe(false),
@@ -125,6 +128,17 @@ describe('completing a task with "Show completed" off', () => {
     );
     await waitFor(() => expect(row('Keep me')).not.toBeInTheDocument(), { timeout: 4000 });
     await waitFor(() => expect(document.activeElement?.id).toBe(`task-title-${ids[1]}`));
+  });
+
+  it('focus stays where the user put it when they click away before the row leaves', async () => {
+    const user = userEvent.setup();
+    await setup();
+    await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Keep me' }));
+    await user.click(document.body);
+    expect(document.activeElement).toBe(document.body);
+    await waitFor(() => expect(row('Keep me')).not.toBeInTheDocument(), { timeout: 4000 });
+    await wait(300);
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('the selected task stays listed while it is selected, and hides once it is not', async () => {

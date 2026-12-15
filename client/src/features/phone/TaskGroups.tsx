@@ -37,6 +37,7 @@ export function TaskGroups({
     prevIds.current = ids;
     const id = focused.current;
     if (!id || ids.includes(id) || !prev.includes(id)) return;
+    focused.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
     const i = prev.indexOf(id);
     const next =
@@ -45,7 +46,15 @@ export function TaskGroups({
         .slice(0, i)
         .reverse()
         .find((x) => ids.includes(x));
-    if (!next) return;
+    if (!next) {
+      // The last row left: the Add button, else the screen heading.
+      const fallback =
+        document.querySelector<HTMLElement>('button[aria-label^="Add"]') ??
+        document.querySelector<HTMLElement>('h1');
+      if (fallback && !fallback.matches('button')) fallback.tabIndex = -1;
+      fallback?.focus();
+      return;
+    }
     let tries = 0;
     const tick = () => {
       const el = document.querySelector<HTMLElement>(`[data-task-id="${next}"] [role="checkbox"]`);
@@ -59,6 +68,11 @@ export function TaskGroups({
     // display: contents keeps the wrapper out of the layout; it only watches which row has focus.
     <div
       style={{ display: 'contents' }}
+      onBlurCapture={(e) => {
+        const to = e.relatedTarget as HTMLElement | null;
+        if ((e.target as HTMLElement).isConnected && !to?.closest?.('[data-task-id]'))
+          focused.current = null;
+      }}
       onFocusCapture={(e) => {
         focused.current =
           (e.target as HTMLElement).closest<HTMLElement>('[data-task-id]')?.dataset.taskId ?? null;

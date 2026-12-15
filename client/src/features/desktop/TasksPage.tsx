@@ -130,14 +130,28 @@ function TasksInner() {
 
   // A row that had focus and then leaves the list (a completed task after its linger) must not
   // drop focus to <body>: it goes to the next row, else the previous one, else quick add.
+  // `held` is the row that has focus right now: cleared when focus leaves the rows on purpose, but
+  // not when the focused row is simply removed (browsers fire no blur for that).
+  const held = useRef<ID | null>(null);
+  useEffect(() => {
+    const onOut = (e: FocusEvent) => {
+      const t = e.target as HTMLElement | null;
+      const to = e.relatedTarget as HTMLElement | null;
+      if (t?.isConnected && !to?.closest?.('[data-task-id]')) held.current = null;
+    };
+    document.addEventListener('focusout', onOut);
+    return () => document.removeEventListener('focusout', onOut);
+  }, []);
   const prevIds = useRef<ID[]>([]);
   useEffect(() => {
     const ids = views.map((v) => v.task.id);
     const prev = prevIds.current;
     prevIds.current = ids;
-    if (!activeId || ids.includes(activeId) || !prev.includes(activeId)) return;
+    const gone = held.current;
+    if (!gone || ids.includes(gone) || !prev.includes(gone)) return;
+    held.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const i = prev.indexOf(activeId);
+    const i = prev.indexOf(gone);
     const next =
       prev.slice(i + 1).find((x) => ids.includes(x)) ??
       prev
@@ -146,7 +160,7 @@ function TasksInner() {
         .find((x) => ids.includes(x));
     if (next) focusRow(next);
     else quickRef.current?.focus();
-  }, [views, activeId, focusRow]);
+  }, [views, focusRow]);
 
   const rowActions = useMemo<RowActions>(
     () => ({
@@ -180,7 +194,10 @@ function TasksInner() {
         });
       },
       clear: () => setSel(null),
-      activate: setActiveId,
+      activate: (id) => {
+        held.current = id;
+        setActiveId(id);
+      },
     }),
     [setSel, taskActions, focusRow, moveCursor],
   );

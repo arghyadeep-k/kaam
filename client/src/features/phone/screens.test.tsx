@@ -88,7 +88,10 @@ describe('TodayScreen', () => {
     const user = userEvent.setup();
     const { store } = await renderPhone(<TodayScreen />, '/today', seed);
     await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Do now' }));
-    await user.click((await screen.findAllByRole('button', { name: 'Undo' }))[0] as HTMLElement);
+    await waitFor(() =>
+      expect(store.getDataset().tasks.find((t) => t.title === 'Do now')?.done).toBe(true),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(
       () => expect(store.getDataset().tasks.find((t) => t.title === 'Do now')?.done).toBe(false),
       { timeout: 3000 },
@@ -102,6 +105,32 @@ describe('TodayScreen', () => {
       for (const r of rows) expect(r.className).not.toMatch(/leaving/);
     }
     expect(screen.getByRole('checkbox', { name: 'Mark done: Do now' })).not.toBeChecked();
+  });
+
+  it('focus goes to the Add button when the last row leaves, and stays put if the user clicked away', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<TodayScreen />, '/today', async () => {
+      await createTask({ title: 'Only one', dueDate: today });
+    });
+    await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Only one' }));
+    await waitFor(() => expect(screen.queryByText('Only one')).not.toBeInTheDocument(), {
+      timeout: 4000,
+    });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add task' })),
+    );
+  });
+
+  it('a user who clicked away before the row left keeps focus on the body', async () => {
+    const user = userEvent.setup();
+    await renderPhone(<TodayScreen />, '/today', seed);
+    await user.click(await screen.findByRole('checkbox', { name: 'Mark done: Late one' }));
+    await user.click(document.body);
+    await waitFor(() => expect(screen.queryByText('Late one')).not.toBeInTheDocument(), {
+      timeout: 4000,
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('focus moves to the next row when the focused row leaves after its linger', async () => {
