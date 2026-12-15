@@ -80,7 +80,9 @@ export interface EngineOptions {
   /** Called when the server answers 401: the session ended (the account layer flips sessionValid). */
   onUnauthorized?: () => void;
   /** Signs the same account in again with its password and stores the new token (throws AuthError). */
-  reauth?: (password: string) => Promise<void>;
+  reauth?: (password: string, remember?: boolean) => Promise<void>;
+  /** Called after a sync cycle succeeded: the session is certainly valid. */
+  onAuthorized?: () => void;
 }
 
 export class SyncEngine {
@@ -228,6 +230,7 @@ export class SyncEngine {
       await store.setLastSynced(new Date(this.env.now()).toISOString());
       this.attempt = 0;
       store.setSyncState('synced');
+      this.opts.onAuthorized?.();
       this.schedule(POLL_MS);
     } catch (e) {
       await this.fail(e);
@@ -365,11 +368,11 @@ export class SyncEngine {
   }
 
   /** Signs the account in again with its password and resumes syncing. */
-  async login(password: string): Promise<void> {
+  async login(password: string, remember?: boolean): Promise<void> {
     const reauth = this.opts.reauth;
     if (!reauth) throw new Error('Signing in is not available here');
     try {
-      await reauth(password);
+      await reauth(password, remember);
     } catch (e) {
       if (e instanceof Error && e.name === 'AuthError') {
         const status = (e as Error & { status: number }).status;

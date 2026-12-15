@@ -156,7 +156,7 @@ export function createServer({
 
   const retryLater = (c: Context, windowMs: number, what: string): never => {
     c.header('Retry-After', String(windowMs / 1000));
-    throw new HttpError(429, `too many ${what}; try again later`);
+    throw new HttpError(429, `Too many ${what}; try again later`);
   };
 
   // ---------- public routes ----------
@@ -185,7 +185,7 @@ export function createServer({
     given?.trim() || (c.req.header('user-agent') ?? '').slice(0, 80);
 
   app.post('/api/auth/signup', async (c) => {
-    if (config.signups !== 'open') throw new HttpError(403, 'sign-ups are closed on this server');
+    if (config.signups !== 'open') throw new HttpError(403, 'Sign-ups are closed on this server');
     const ip = clientIp(c, config.trustProxy);
     if (signupLimiter.blocked(ip)) retryLater(c, SIGNUP_WINDOW_MS, 'sign-ups');
     signupLimiter.recordFailure(ip); // every attempt counts, successful or not
@@ -242,7 +242,7 @@ export function createServer({
       loginUserLimiter.undo(userKey);
       throw e;
     }
-    if (!r) throw new HttpError(401, 'invalid username or password');
+    if (!r) throw new HttpError(401, 'Invalid username or password');
     loginIpLimiter.undo(ip);
     loginUserLimiter.reset(userKey);
     return authResult(c, r);
@@ -293,7 +293,7 @@ export function createServer({
     }
     if (!ok) {
       // 403, not 401: the session itself is fine, so a client must not treat it as signed out.
-      throw new HttpError(403, 'the password is incorrect');
+      throw new HttpError(403, 'The password is incorrect');
     }
     loginUserLimiter.undo(key);
   };
@@ -323,7 +323,7 @@ export function createServer({
   app.delete('/api/auth/sessions/:id', (c) => {
     const { user } = c.var.auth;
     const id = c.req.param('id');
-    if (!accounts.revokeSession(user.id, id)) throw new HttpError(404, 'no such session');
+    if (!accounts.revokeSession(user.id, id)) throw new HttpError(404, 'No such session');
     return c.json({ ok: true });
   });
 
