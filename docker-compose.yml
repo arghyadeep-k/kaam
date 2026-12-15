@@ -1,0 +1,25 @@
+services:
+  kaam:
+    build: .
+    restart: unless-stopped
+    ports:
+      - '8787:8787'
+    volumes:
+      - kaam-data:/data
+    environment:
+      # Required. Put it in a .env file next to this file (see .env.example).
+      KAAM_PASSWORD: ${KAAM_PASSWORD:?Set KAAM_PASSWORD in .env}
+      # Name shown in the app and by /api/health. Defaults to the container's hostname.
+      # KAAM_SERVER_NAME: Kaam
+      # Set to 1 ONLY when a reverse proxy (Caddy, nginx, Traefik) sits in front. It makes the
+      # server believe X-Forwarded-For / -Proto / -Host, which sets the Secure cookie flag over
+      # HTTPS and gives the login rate limit the real client address. Never set it when port
+      # 8787 is reachable directly.
+      # KAAM_TRUST_PROXY: '1'
+      # Set to 0 to skip the sample tasks, lists and tags on first run.
+      # KAAM_SEED: '0'
+      # Extra Host names to accept. Only used when running with KAAM_INSECURE_NO_AUTH=1.
+      # KAAM_ALLOWED_HOSTS: kaam.example.lan
+
+volumes:
+  kaam-data:
