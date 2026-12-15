@@ -40,7 +40,7 @@ test.describe('with sign-ups open', () => {
     await expect(page).toHaveURL(/\/signup$/);
     await expect(page.getByTestId('server-name')).toHaveText('Home test server');
 
-    await page.getByLabel('Name').fill('Alice');
+    await page.getByLabel('Name (optional)').fill('Alice');
     await page.getByLabel('Username').fill('alice');
     await page.getByLabel('Password', { exact: true }).fill('a long enough passphrase');
     await page.getByRole('button', { name: 'Create account' }).click();

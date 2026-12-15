@@ -14,7 +14,12 @@ const swapAccount: Plugin = {
   name: 'kaam-harness-account',
   enforce: 'pre',
   async resolveId(source, importer) {
-    if (!importer || importer === fake || !source.endsWith('/data/account')) return null;
+    if (!importer || importer === fake) return null;
+    // `../data/account` from the app, `./account` from inside data/ (the data provider).
+    const isAccount =
+      source.endsWith('/data/account') ||
+      (source === './account' && importer.includes('/src/data/'));
+    if (!isAccount) return null;
     return fake;
   },
 };

@@ -429,7 +429,7 @@ test('details rows match the artboard rhythm: 29px rows, 40px subtask pitch, Lis
   await expect(panel.getByRole('button', { name: 'List: Work' })).toBeVisible();
 });
 
-test('the sign-in card does not cover the details panel and does not take focus', async ({
+test('the signed-out status and Log in again link do not cover the details panel or take focus', async ({
   device,
 }) => {
   const { page } = await device();
@@ -443,14 +443,18 @@ test('the sign-in card does not cover the details panel and does not take focus'
   const input = page.getByRole('textbox', { name: 'Quick add a task' });
   await input.fill('signed out add');
   await input.press('Enter');
-  const card = page.getByRole('dialog', { name: 'Sign in to sync' });
-  await expect(card).toBeVisible();
-  const c = (await card.boundingBox())!;
+  const status = page.getByTestId('sync-status').first();
+  await expect(status).toHaveText('Signed out · changes kept locally');
+  const link = page.getByRole('link', { name: /Log in again/ });
+  await expect(link).toBeVisible();
+  const c = (await link.boundingBox())!;
   const d = (await del.boundingBox())!;
   const overlaps =
     c.x < d.x + d.width && c.x + c.width > d.x && c.y < d.y + d.height && c.y + c.height > d.y;
   expect(overlaps).toBe(false);
-  expect(
-    await page.evaluate(() => !!document.activeElement?.closest('[aria-labelledby$="-t"]')),
-  ).toBe(false);
+  await expect(del).toBeVisible();
+  // nothing opened by itself: still on the app, and focus was not moved to the link
+  await expect(page).toHaveURL(/\/tasks/);
+  await expect(link).not.toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

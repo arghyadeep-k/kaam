@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { normalizeUsername, usernameProblem } from '@kaam/shared';
 import { Button } from '../../components';
-import { AuthError, logIn, type Account } from '../../data/account';
+import { AuthError, logIn, reLogin, type Account } from '../../data/account';
 import { AuthLayout } from './AuthLayout';
 import { authErrorSummary } from './errors';
 import { Field, PasswordField } from './Field';
@@ -57,7 +57,8 @@ export function LoginPage({ relogin }: { relogin?: Account }) {
     }
     setPending(true);
     try {
-      await logIn({ serverUrl: server.url, username: name, password, remember });
+      if (relogin) await reLogin(password);
+      else await logIn({ serverUrl: server.url, username: name, password, remember });
       void navigate(next ?? '/', { replace: true });
     } catch (err) {
       if (err instanceof AuthError && err.status !== 429 && err.status !== 503) {

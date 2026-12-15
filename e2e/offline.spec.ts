@@ -1,4 +1,5 @@
 import {
+  ADMIN,
   PASSWORD,
   expireSession,
   SYNCED,
@@ -259,15 +260,20 @@ test('8. expired session: edits queue, then sync after signing in again', async 
   await expect(page.getByTestId('pending')).toHaveText('2');
   expect(await titles(server)).not.toContain('Written while signed out 2');
 
-  const dialog = page.getByRole('dialog', { name: 'Sign in to sync' });
-  await expect(dialog).toBeVisible();
-  const field = dialog.getByLabel('Password');
-  await expect(field).toBeFocused();
+  // "Log in again" opens Log in for this account (server and username fixed), keeping the app usable.
+  await page.getByRole('link', { name: /Log in again/ }).click();
+  await expect(page).toHaveURL(/\/login\?next=/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
+  await expect(page.getByLabel('Username')).toHaveValue(ADMIN);
+  await expect(page.getByLabel('Username')).toHaveAttribute('readonly', '');
+  const field = page.getByLabel('Password', { exact: true });
   await field.fill('wrong');
   await field.press('Enter');
-  await expect(dialog.getByRole('alert')).toHaveText('Wrong password');
+  await expect(page.getByText('Wrong username or password.')).toBeVisible();
   await field.fill(PASSWORD);
   await field.press('Enter');
+  // back where the user was, and the queued edits sync
+  await expect(page).toHaveURL(/\/dev\/data/);
   await expect(page.getByTestId('sync-status')).toHaveText(SYNCED, { timeout: 15_000 });
   await expect(page.getByTestId('pending')).toHaveText('0');
   expect(await titles(server)).toContain('Written while signed out 2');

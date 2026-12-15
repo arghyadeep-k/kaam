@@ -3,6 +3,7 @@ import { useAccount } from '../data/account';
 import { DataProvider } from '../data/DataProvider';
 import { LandingPage, LoginPage, SignupPage, safeNext } from '../features/auth';
 import { StoreNotices } from './StoreNotices';
+import { ThemeProvider } from './ThemeProvider';
 
 /** The app-shell placeholder shown while the account state is being read (no flash of the landing page). */
 export function AppSkeleton() {
@@ -27,12 +28,21 @@ function SignedOut() {
 export function AccountGate() {
   const account = useAccount();
   if (account.status === 'loading') return <AppSkeleton />;
-  if (account.status === 'signed-out') return <SignedOut />;
+  if (account.status === 'signed-out') {
+    return (
+      <ThemeProvider>
+        <SignedOut />
+      </ThemeProvider>
+    );
+  }
   const { serverUrl, user } = account.account;
   return (
     <DataProvider key={`${serverUrl}|${user.id}`}>
-      <StoreNotices />
-      <Outlet />
+      {/* Inside the data provider: the theme is saved in this account's database. */}
+      <ThemeProvider>
+        <StoreNotices />
+        <Outlet />
+      </ThemeProvider>
     </DataProvider>
   );
 }

@@ -13,6 +13,11 @@ import { useSyncExternalStore } from 'react';
 import type { AuthUser, ServerInfo, SessionInfo } from '@kaam/shared';
 import type { Account, AccountState, ProbeFailure, ServerProbe } from '../../../data/account';
 
+// Everything the real module offers that is not faked here (the data provider needs `markSessionInvalid`,
+// `CLIENT_VERSION` and friends). The `?real` suffix keeps the alias from swapping this import too.
+// @ts-expect-error the ?real query is resolved by Vite only
+export * from '../../../data/account?real';
+
 interface HarnessConfig {
   as: 'signed-out' | 'signed-in' | 'expired' | 'loading';
   signups: 'open' | 'closed';
@@ -137,6 +142,10 @@ export async function logIn(input: { password: string; serverUrl: string }): Pro
   return account();
 }
 
+export async function reLogin(password: string): Promise<void> {
+  await logIn({ password, serverUrl: origin() });
+}
+
 export async function unsyncedChanges(): Promise<number> {
   return config.unsynced;
 }
@@ -209,4 +218,10 @@ export function useAccount(): AccountState {
     () => state,
     () => state,
   );
+}
+
+/** The data provider asks for the account only when it is not given a store. */
+export function useAccountIf(enabled: boolean): AccountState {
+  const s = useAccount();
+  return enabled ? s : { status: 'loading' };
 }

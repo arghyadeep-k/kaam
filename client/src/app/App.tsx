@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { RouterProvider } from 'react-router/dom';
-import { ThemeProvider } from './ThemeProvider';
 import { UpdateToast } from './UpdateToast';
 import { preloadScreens, router } from './routes';
 
@@ -8,9 +7,9 @@ import { preloadScreens, router } from './routes';
 export function App() {
   useEffect(preloadScreens, []);
   return (
-    <ThemeProvider>
+    <>
       <RouterProvider router={router} />
       <UpdateToast />
-    </ThemeProvider>
+    </>
   );
 }

@@ -263,12 +263,8 @@ describe('LoginPage after the session expired', () => {
     expect(fake.fns.probeServer).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText('Password'), 'pw');
     await user.click(screen.getByRole('button', { name: 'Log in' }));
-    expect(fake.fns.logIn).toHaveBeenCalledWith({
-      serverUrl: FAKE_ACCOUNT.serverUrl,
-      username: 'arghya',
-      password: 'pw',
-      remember: true,
-    });
+    expect(fake.fns.reLogin).toHaveBeenCalledWith('pw');
+    expect(fake.fns.logIn).not.toHaveBeenCalled();
     await screen.findByText('TASKS PAGE');
     expect(router.state.location.pathname).toBe('/tasks');
   });
