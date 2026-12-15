@@ -57,8 +57,7 @@ export function LoginPage({ relogin }: { relogin?: Account }) {
     }
     setPending(true);
     try {
-      if (relogin)
-        await (reLogin as (p: string, remember?: boolean) => Promise<void>)(password, remember);
+      if (relogin) await reLogin(password, remember);
       else await logIn({ serverUrl: server.url, username: name, password, remember });
       void navigate(next ?? '/', { replace: true });
     } catch (err) {

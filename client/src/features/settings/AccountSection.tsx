@@ -347,8 +347,8 @@ function Sessions() {
  * `logOut` resolves `{ revoked }`: false when the server could not be told, so the session stays
  * valid there until it expires.
  */
-function noteRevoked(result: unknown): void {
-  if ((result as { revoked?: boolean } | undefined)?.revoked === false) {
+function noteRevoked(result: { revoked: boolean }): void {
+  if (!result.revoked) {
     showToast({
       message:
         "Signed out on this device. The server couldn't be reached, so this session stays active until it expires — use Sign out everywhere from another device to end it now.",

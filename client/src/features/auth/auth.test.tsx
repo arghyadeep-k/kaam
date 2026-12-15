@@ -716,16 +716,17 @@ describe('picker details', () => {
             ok: false,
             serverUrl: 'https://nope.example.com',
             reason: 'origin-not-allowed',
-            message: 'nope.example.com refused this page.',
-          } as never),
+            message:
+              "Nope doesn't allow sign-ins from http://localhost:8787. Its admin can add it to KAAM_CORS_ORIGINS.",
+          } as const),
     );
     renderAt(<LoginPage />, '/login');
     await user.click(screen.getByRole('button', { name: 'Change' }));
     await user.type(screen.getByLabelText('Server address'), 'nope.example.com');
     await user.click(screen.getByRole('button', { name: 'Use this server' }));
-    expect(
-      await screen.findByText(/nope\.example\.com refused this page\. Ask its admin/),
-    ).toHaveTextContent('KAAM_CORS_ORIGINS');
+    expect(await screen.findByText(/Nope doesn't allow sign-ins from/)).toHaveTextContent(
+      'Its admin can add it to KAAM_CORS_ORIGINS.',
+    );
   });
 
   it('passes "Keep me signed in" to the re-login', async () => {

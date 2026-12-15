@@ -6,13 +6,11 @@ import styles from './ServerRow.module.css';
 
 /** Specific copy for each way a probe can fail. */
 export function probeFailureCopy(
-  reason: ProbeFailure | 'origin-not-allowed',
+  reason: ProbeFailure,
   url: string | null,
   message?: string,
 ): string {
   switch (reason) {
-    case 'origin-not-allowed':
-      return `${message ?? `${url ? hostOf(url) : 'That server'} does not allow this app's address.`} Ask its admin to add ${location.origin} to KAAM_CORS_ORIGINS.`;
     case 'invalid-url':
       return 'That is not a web address. Try something like https://kaam.example.com.';
     case 'mixed-content':
@@ -24,7 +22,11 @@ export function probeFailureCopy(
     case 'incompatible':
       return `${url ? hostOf(url) : 'That server'} runs a version of Kaam this app can't talk to. Update the server or this app.`;
     case 'origin-not-allowed':
-      return `${url ? hostOf(url) : 'That server'} doesn't allow sign-ins from ${location.origin}. Its admin can add it to KAAM_CORS_ORIGINS.`;
+      // The probe's message already names the fix (KAAM_CORS_ORIGINS); fall back if it is missing.
+      return (
+        message ??
+        `${url ? hostOf(url) : 'That server'} doesn't allow sign-ins from ${location.origin}. Its admin can add it to KAAM_CORS_ORIGINS.`
+      );
   }
 }
 
